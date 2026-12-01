@@ -590,8 +590,9 @@ void llamatik_vlm_analyze_stream(const uint8_t * image_bytes, int image_len, con
         return;
     }
 
-    mtmd_input_text txt;
+    mtmd_input_text txt{};
     txt.text = prompt;
+    txt.text_len = std::strlen(prompt);
     txt.add_special = true;
     txt.parse_special = true;
 

@@ -113,8 +113,9 @@ static void stream_vlm(
     // Tokenize text + image
     const mtmd_bitmap *bitmaps[1] = { bitmap };
 
-    mtmd_input_text input_text;
+    mtmd_input_text input_text{};
     input_text.text          = vlm_prompt.c_str();
+    input_text.text_len      = vlm_prompt.size();
     input_text.add_special   = true;
     input_text.parse_special = true;
 
