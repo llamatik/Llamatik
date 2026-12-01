@@ -1,0 +1,96 @@
+package com.llamatik.core.provenance
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ProvenanceTest {
+    private val prov = GeneratedContentProvenance(
+        contentType = GeneratedContentType.IMAGE,
+        engine = "stable-diffusion.cpp",
+        modelName = "Model <A> & \"B\"",
+        generatedAt = "2026-12-01T10:00:00Z",
+    )
+
+    private fun rgba(w: Int, h: Int) = ByteArray(w * h * 4) { (it * 7).toByte() }
+
+    private fun fakeMp4(): ByteArray {
+        val ftyp = byteArrayOf(0, 0, 0, 16, 'f'.code.toByte(), 't'.code.toByte(), 'y'.code.toByte(), 'p'.code.toByte(),
+            'i'.code.toByte(), 's'.code.toByte(), 'o'.code.toByte(), 'm'.code.toByte(), 0, 0, 0, 0)
+        val mdat = byteArrayOf(0, 0, 0, 12, 'm'.code.toByte(), 'd'.code.toByte(), 'a'.code.toByte(), 't'.code.toByte(), 1, 2, 3, 4)
+        return ftyp + mdat
+    }
+
+    @Test
+    fun pngCarriesAiGeneratedXmp() {
+        val out = GeneratedContentExporter.encodePng(rgba(4, 3), 4, 3, prov)
+        assertTrue(out.provenanceApplied)
+        assertTrue(ContentProvenanceReader.isAiGenerated(out.bytes, ContentMimeType.PNG))
+        val xmp = assertNotNull(ContentProvenanceReader.extractXmp(out.bytes, ContentMimeType.PNG))
+        assertTrue("llamatik:Engine=\"stable-diffusion.cpp\"" in xmp)
+        assertTrue("Model &lt;A&gt; &amp; &quot;B&quot;" in xmp) // escaped, still well-formed
+        assertTrue("xmp:CreateDate=\"2026-12-01T10:00:00Z\"" in xmp)
+    }
+
+    @Test
+    fun plainPngIsNotAiGenerated() {
+        val png = PngEncoder.encodeRgba(rgba(2, 2), 2, 2)
+        assertFalse(ContentProvenanceReader.isAiGenerated(png, ContentMimeType.PNG))
+    }
+
+    @Test
+    fun promptIsNeverEmbedded() {
+        // The provenance type has no prompt field; make sure typical prompt text can't leak via
+        // other inputs either and the output only contains the expected fields.
+        val secret = "my-secret-prompt-text"
+        val out = GeneratedContentExporter.encodePng(rgba(2, 2), 2, 2, prov)
+        assertFalse(out.bytes.decodeToString().contains(secret))
+        assertFalse(XmpProvenance.build(prov).contains("rompt"))
+    }
+
+    @Test
+    fun jpegAndMp4CarryXmp() {
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte(), 0, 0)
+        val j = DefaultContentProvenanceWriter.addProvenance(jpeg, ContentMimeType.JPEG, prov).getOrThrow()
+        assertTrue(ContentProvenanceReader.isAiGenerated(j, ContentMimeType.JPEG))
+
+        val video = prov.copy(contentType = GeneratedContentType.VIDEO)
+        val m = DefaultContentProvenanceWriter.addProvenance(fakeMp4(), ContentMimeType.MP4, video).getOrThrow()
+        assertTrue(ContentProvenanceReader.isAiGenerated(m, ContentMimeType.MP4))
+        assertTrue("llamatik:ContentType=\"VIDEO\"" in ContentProvenanceReader.extractXmp(m, ContentMimeType.MP4)!!)
+        // original boxes untouched
+        assertEquals(fakeMp4().toList(), m.copyOf(fakeMp4().size).toList())
+    }
+
+    @Test
+    fun failureReturnsOriginalContentAndError() {
+        val garbage = byteArrayOf(1, 2, 3)
+        val out = GeneratedContentExporter.apply(garbage, ContentMimeType.PNG, prov)
+        assertFalse(out.provenanceApplied)
+        assertNotNull(out.provenanceError)
+        assertEquals(garbage.toList(), out.bytes.toList())
+    }
+
+    @Test
+    fun unsupportedFormatIsReportedNotClaimed() {
+        assertFalse(DefaultContentProvenanceWriter.supports("image/webp"))
+        val out = GeneratedContentExporter.apply(byteArrayOf(1, 2, 3), "image/webp", prov)
+        assertFalse(out.provenanceApplied)
+        assertNull(ContentProvenanceReader.extractXmp(byteArrayOf(1), "image/webp"))
+    }
+
+    @Test
+    fun customWriterIsUsed() {
+        val failing = object : ContentProvenanceWriter {
+            override fun supports(mimeType: String) = true
+            override fun addProvenance(content: ByteArray, mimeType: String, provenance: GeneratedContentProvenance) =
+                Result.failure<ByteArray>(IllegalStateException("boom"))
+        }
+        val out = GeneratedContentExporter.encodePng(rgba(2, 2), 2, 2, prov, failing)
+        assertFalse(out.provenanceApplied)
+        assertTrue(out.bytes.isNotEmpty()) // generation/export still succeeds
+    }
+}

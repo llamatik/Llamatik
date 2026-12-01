@@ -69,7 +69,9 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import com.llamatik.app.AppBrand
+import com.llamatik.app.feature.chatbot.ui.AiGeneratedIndicator
 import com.llamatik.app.feature.chatbot.ui.ChatInputBox
+import com.llamatik.app.feature.chatbot.ui.shouldShowAiGeneratedIndicator
 import com.llamatik.app.feature.chatbot.viewmodel.ChatBotSideEffects
 import com.llamatik.app.feature.chatbot.viewmodel.ChatBotState
 import com.llamatik.app.feature.chatbot.viewmodel.ChatBotViewModel
@@ -299,6 +301,14 @@ class ChatBotTabScreen : Screen {
                         isDialogOpen.value = true
                     }
                     is ChatBotSideEffects.OnVideoSaveFailed -> {
+                        dialogMessage.value = effect.message
+                        isDialogOpen.value = true
+                    }
+                    is ChatBotSideEffects.OnImageSaved -> {
+                        dialogMessage.value = effect.message
+                        isDialogOpen.value = true
+                    }
+                    is ChatBotSideEffects.OnImageSaveFailed -> {
                         dialogMessage.value = effect.message
                         isDialogOpen.value = true
                     }
@@ -551,8 +561,9 @@ class ChatBotTabScreen : Screen {
                                 val w = message.videoWidth ?: return@ChatItem
                                 val h = message.videoHeight ?: return@ChatItem
                                 val fps = message.videoFps ?: return@ChatItem
-                                viewModel.onSaveVideo(frames, w, h, fps)
-                            }
+                                viewModel.onSaveVideo(frames, w, h, fps, message.provenance)
+                            },
+                            onSaveImage = { message -> viewModel.onSaveImage(message) },
                         )
                     }
                 }
@@ -634,6 +645,7 @@ class ChatBotTabScreen : Screen {
         onStop: () -> Unit,
         onVideoClick: (ChatUiModel.Message) -> Unit = {},
         onSaveVideo: (ChatUiModel.Message) -> Unit = {},
+        onSaveImage: (ChatUiModel.Message) -> Unit = {},
     ) {
         val navigator = LocalNavigator.currentOrThrow
         val clipboard = LocalClipboardManager.current
@@ -779,6 +791,11 @@ class ChatBotTabScreen : Screen {
 
                 Spacer(modifier = Modifier.size(8.dp))
 
+                if (shouldShowAiGeneratedIndicator(message)) {
+                    AiGeneratedIndicator(localization = localization)
+                    Spacer(modifier = Modifier.size(8.dp))
+                }
+
                 if (!message.hasImage) {
                     IconButton(
                         onClick = { clipboard.setText(AnnotatedString(message.text)) },
@@ -799,6 +816,18 @@ class ChatBotTabScreen : Screen {
                         Icon(
                             imageVector = if (isSpeaking) LlamatikIcons.Stop else LlamatikIcons.Sound,
                             contentDescription = if (isSpeaking) localization.stop else localization.speak
+                        )
+                    }
+                }
+
+                if (message.hasImage && !showLoading) {
+                    IconButton(
+                        onClick = { onSaveImage(message) },
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = LlamatikIcons.Save,
+                            contentDescription = localization.saveImageToGallery
                         )
                     }
                 }
