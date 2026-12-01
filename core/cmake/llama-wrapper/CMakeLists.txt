@@ -240,7 +240,7 @@ endforeach()
 # Chat-template parsers (required by chat.cpp via parsers/parsers.h)
 foreach(_parser_src IN ITEMS
         parsers.cpp cohere2moe.cpp deepseek.cpp functionary-v3-2.cpp gemma4.cpp
-        gigachat-v3.cpp gpt-oss.cpp harmony-xml.cpp k2-horizon.cpp kimi-k2.cpp
+        gigachat-v3.cpp gpt-oss.cpp harmony-xml.cpp inkling.cpp k2-horizon.cpp kimi-k2.cpp
         kimi-k3.cpp ling3.cpp lfm2.cpp llm-jp-harmony.cpp minicpm5.cpp
         minimax-m3.cpp ministral3.cpp muse-glimmer.cpp muse-spark.cpp
         qwen3-coder.cpp translate-gemma.cpp)
@@ -348,6 +348,21 @@ add_library(mtmd_ios_obj OBJECT
         ${MTMD_DIR}/models/sensenova-u1.cpp
         ${MTMD_DIR}/models/soprano.cpp
         ${MTMD_DIR}/models/voxtral-rt.cpp
+        ${MTMD_DIR}/models/fish-s2-gen.cpp
+        ${MTMD_DIR}/models/fish-s2-spkenc.cpp
+        ${MTMD_DIR}/models/hy-v4.cpp
+        ${MTMD_DIR}/models/inkling2v.cpp
+        ${MTMD_DIR}/models/kokoro.cpp
+        ${MTMD_DIR}/models/moshi.cpp
+        ${MTMD_DIR}/models/music3-gen.cpp
+        ${MTMD_DIR}/models/snake-vae.cpp
+        ${MTMD_DIR}/models/tiny-voca.cpp
+        ${MTMD_DIR}/models/vibevoice-asr.cpp
+        ${MTMD_DIR}/models/voxcpm2-gen.cpp
+        ${MTMD_DIR}/models/voxcpm2-spkenc.cpp
+        ${MTMD_DIR}/models/yue2-gen.cpp
+        ${MTMD_DIR}/models/zonos3-gen.cpp
+        ${MTMD_DIR}/models/zonos3-spkenc.cpp
         ${MTMD_DIR}/deprecation-warning.cpp
 )
 
