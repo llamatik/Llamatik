@@ -656,6 +656,12 @@ void llama_embed_free(void) {
 
 // Releases the current generator (sessions, MTP draft, context, model) but keeps the ggml backend
 // alive, so a new model can be installed straight afterwards.
+// Serializes every path that installs or tears down the generator globals (gen_model / gen_ctx / MTP /
+// sessions). The app can call initGenerateModel from several coroutines at once (e.g. two view models
+// initialising on startup); unsynchronised, those calls free and overwrite each other's context and
+// leave gen_ctx torn or null ("generator not ready"), or crash outright.
+static std::mutex g_gen_lifecycle_mutex;
+
 static void free_generator_keep_backend() {
     {
         std::lock_guard<std::mutex> lk(g_sessions_mutex);
@@ -672,6 +678,7 @@ static void free_generator_keep_backend() {
 }
 
 bool llama_generate_init(const char *model_path) {
+    std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
     dbg_init();
     if (!g_backend_inited) { llama_backend_init(); g_backend_inited = true; }
 
@@ -1581,6 +1588,7 @@ void llama_mtp_shutdown(void) {
 }
 
 void llama_generate_free(void) {
+    std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
     {
         std::lock_guard<std::mutex> lk(g_sessions_mutex);
         for (auto &kv : g_sessions) {
