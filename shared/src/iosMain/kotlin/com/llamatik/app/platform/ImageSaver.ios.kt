@@ -1,3 +1,5 @@
+@file:OptIn(kotlinx.cinterop.ExperimentalForeignApi::class)
+
 package com.llamatik.app.platform
 
 import kotlinx.cinterop.addressOf
