@@ -66,6 +66,15 @@ class ProvenanceTest {
     }
 
     @Test
+    fun mp4WithLargesizeBoxIsSupported() {
+        val ftyp = fakeMp4().copyOf(16)
+        val mdat = byteArrayOf(0, 0, 0, 1, 'm'.code.toByte(), 'd'.code.toByte(), 'a'.code.toByte(), 't'.code.toByte(),
+            0, 0, 0, 0, 0, 0, 0, 20, 1, 2, 3, 4)
+        val m = DefaultContentProvenanceWriter.addProvenance(ftyp + mdat, ContentMimeType.MP4, prov).getOrThrow()
+        assertTrue(ContentProvenanceReader.isAiGenerated(m, ContentMimeType.MP4))
+    }
+
+    @Test
     fun failureReturnsOriginalContentAndError() {
         val garbage = byteArrayOf(1, 2, 3)
         val out = GeneratedContentExporter.apply(garbage, ContentMimeType.PNG, prov)

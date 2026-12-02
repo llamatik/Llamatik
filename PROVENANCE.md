@@ -8,8 +8,8 @@ Llamatik produces AI-generated text, images and video. This document describes h
 |---|---|
 | Chat (assistant text, images, video) | Assistant messages show a small **AI generated** label with an info dialog. User messages never show it. |
 | Onboarding | The "Run models on your device" page states that generated content is AI-generated and may be inaccurate. |
-| Saved images | The new **Save image** action writes a PNG with embedded provenance metadata to the gallery (Android, iOS, Desktop `~/Pictures/Llamatik`). Web: not supported. |
-| Saved videos | Saved MP4 files carry the same provenance (Android, iOS). Desktop and Web cannot save video yet. |
+| Saved images | The **Save image** action writes a PNG with embedded provenance metadata to the gallery (Android, iOS) or `~/Pictures/Llamatik` (Desktop). Web: not supported. |
+| Saved videos | Saved MP4 files carry the same provenance on Android, iOS and Desktop (`~/Movies/Llamatik`, H.264 via JCodec). On Web the video is recorded with the browser's MediaRecorder and downloaded: MP4 in Chrome/Safari (provenance embedded), WebM in Firefox (**no provenance**). |
 
 No visible watermark is burned into images or video.
 
@@ -37,7 +37,8 @@ Provenance is written locally, at the export boundary, as an XMP packet. It does
 | JPEG | Writer supported | XMP in an APP1 segment. The app does not currently export JPEG. |
 | MP4 | Yes | Top-level Adobe XMP `uuid` box appended after muxing |
 | WebP | **No** | Not supported; the writer reports a failure |
-| WebM, others | **No** | |
+| WebM | **No** | Web fallback when the browser cannot record MP4 (e.g. Firefox); saved without provenance |
+| Others | **No** | |
 
 If embedding fails, the content is still saved unchanged. The failure is logged by error type only.
 

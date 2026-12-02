@@ -22,7 +22,7 @@ internal object Mp4Provenance {
     fun extract(mp4: ByteArray): String? {
         var pos = 0L
         while (pos + 8 <= mp4.size) {
-            val size = mp4.i32(pos.toInt()).toLong() and 0xFFFFFFFFL
+            val size = boxSize(mp4, pos.toInt())
             if (size < 8 || pos + size > mp4.size) return null
             if (mp4.matches(pos.toInt() + 4, "uuid".encodeToByteArray()) && mp4.matches(pos.toInt() + 8, XMP_UUID)) {
                 return mp4.copyOfRange(pos.toInt() + 24, (pos + size).toInt()).decodeToString()
@@ -32,13 +32,23 @@ internal object Mp4Provenance {
         return null
     }
 
+    /** Box size, resolving the 64-bit "largesize" form (size field == 1). Returns -1 if unusable. */
+    private fun boxSize(mp4: ByteArray, pos: Int): Long {
+        val size = mp4.i32(pos).toLong() and 0xFFFFFFFFL
+        if (size != 1L) return size
+        if (pos + 16 > mp4.size) return -1
+        val hi = mp4.i32(pos + 8).toLong() and 0xFFFFFFFFL
+        val lo = mp4.i32(pos + 12).toLong() and 0xFFFFFFFFL
+        return (hi shl 32) or lo
+    }
+
     /** Appending is only safe if boxes tile the file exactly and none extends "to EOF". */
     private fun topLevelBoxesValid(mp4: ByteArray): Boolean {
         if (mp4.size < 16 || !mp4.matches(4, "ftyp".encodeToByteArray())) return false
         var pos = 0L
         while (pos + 8 <= mp4.size) {
-            val size = mp4.i32(pos.toInt()).toLong() and 0xFFFFFFFFL
-            if (size < 8) return false // 0 (to EOF) and 1 (64-bit) are not handled
+            val size = boxSize(mp4, pos.toInt())
+            if (size < 8) return false // size 0 ("to end of file") is not handled
             pos += size
         }
         return pos == mp4.size.toLong()
