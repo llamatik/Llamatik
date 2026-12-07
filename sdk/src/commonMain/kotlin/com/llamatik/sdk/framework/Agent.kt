@@ -5,11 +5,14 @@ import com.llamatik.sdk.agent.AgentToolResult
 import com.llamatik.sdk.agent.ToolCallParser
 import com.llamatik.sdk.chat.ChatMessage
 import com.llamatik.sdk.chat.ChatRunner
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
 
 class Agent internal constructor(val config: AgentConfig) {
@@ -50,9 +53,9 @@ class Agent internal constructor(val config: AgentConfig) {
             _events.tryEmit(AgentEvent.Thinking)
             _events.tryEmit(AgentEvent.StreamStarted)
 
-            val acc = StringBuilder()
-            var streamDone = false
-            var streamError: String? = null
+            // Completed with the error message, or null on success. Backends may return before they
+            // finish (RemoteInferenceBackend streams from another coroutine), so wait for the callback.
+            val finished = CompletableDeferred<String?>()
 
             ChatRunner.stream(
                 system = systemPrompt,
@@ -60,32 +63,30 @@ class Agent internal constructor(val config: AgentConfig) {
                 template = config.template,
                 maxTokens = config.maxTokens,
                 contextTokens = config.contextLength,
+                backend = config.backend,
                 onDelta = { chunk ->
                     if (chunk.isEmpty()) return@stream
-                    acc.append(chunk)
                     trySend(AgentStreamChunk.Delta(chunk))
                     _events.tryEmit(AgentEvent.StreamDelta(chunk))
                 },
                 onComplete = { final ->
-                    streamDone = true
                     finalOutput = final
                     _events.tryEmit(AgentEvent.StreamCompleted(final))
+                    finished.complete(null)
                 },
                 onError = { err ->
-                    streamError = err
                     _events.tryEmit(AgentEvent.StreamError(err))
+                    finished.complete(err)
                 }
             )
 
-            val err = streamError
+            val err = finished.await()
             if (err != null) {
                 trySend(AgentStreamChunk.Failure(err))
                 _events.tryEmit(AgentEvent.TurnCompleted(finalOutput))
                 keepGoing = false
                 break
             }
-
-            if (!streamDone) finalOutput = acc.toString()
 
             // Tool call detection
             val executor = config.executor
@@ -136,6 +137,9 @@ class Agent internal constructor(val config: AgentConfig) {
 
         awaitClose()
     }
+        // Generation blocks this producer and the callbacks can only trySend, so the collector
+        // cannot drain the channel until the turn ends. A bounded buffer would drop chunks.
+        .buffer(Channel.UNLIMITED)
 
     suspend fun run(
         userMessage: String,
