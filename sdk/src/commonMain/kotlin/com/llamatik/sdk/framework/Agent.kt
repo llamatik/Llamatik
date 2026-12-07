@@ -34,6 +34,15 @@ class Agent internal constructor(val config: AgentConfig) {
         var roundsLeft = config.maxToolRounds
         var finalOutput = ""
 
+        // Moves the user message from the pipeline into memory, once, so that it stays in the
+        // prompt of every later round and precedes the replies in the history.
+        fun storeUserMessage() {
+            if (workingMessage.isNotBlank()) {
+                config.memory.add(ChatMessage(ChatMessage.Role.User, workingMessage))
+            }
+            workingMessage = ""
+        }
+
         fun currentMessages(): List<ChatMessage> {
             val msgs = config.pipeline.build(
                 userMessage = workingMessage,
@@ -115,15 +124,14 @@ class Agent internal constructor(val config: AgentConfig) {
 
                 trySend(AgentStreamChunk.ToolResult(call.toolId, summary, success))
 
+                storeUserMessage()
                 // Inject tool result back into memory and continue inference
                 config.memory.add(ChatMessage(ChatMessage.Role.Assistant, finalOutput))
                 config.memory.add(ChatMessage(ChatMessage.Role.User, "Tool '${call.toolId}' result: $summary"))
                 _events.tryEmit(AgentEvent.MemoryUpdated(config.memory.size()))
-
-                workingMessage = ""
             } else {
                 // No tool call → final response
-                config.memory.add(ChatMessage(ChatMessage.Role.User, userMessage))
+                storeUserMessage()
                 config.memory.add(ChatMessage(ChatMessage.Role.Assistant, finalOutput))
                 (config.memory as? SummaryMemory)?.maybeCompress()
                 _events.tryEmit(AgentEvent.MemoryUpdated(config.memory.size()))
