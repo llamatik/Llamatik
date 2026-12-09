@@ -239,11 +239,11 @@ foreach(_jinja_src IN ITEMS caps.cpp lexer.cpp parser.cpp runtime.cpp string.cpp
 endforeach()
 # Chat-template parsers (required by chat.cpp via parsers/parsers.h)
 foreach(_parser_src IN ITEMS
-        parsers.cpp cohere2moe.cpp deepseek.cpp functionary-v3-2.cpp gemma4.cpp
+        parsers.cpp apertus.cpp cohere2moe.cpp deepseek.cpp functionary-v3-2.cpp gemma4.cpp
         gigachat-v3.cpp gpt-oss.cpp harmony-xml.cpp inkling.cpp k2-horizon.cpp kimi-k2.cpp
         kimi-k3.cpp ling3.cpp lfm2.cpp llm-jp-harmony.cpp minicpm5.cpp
         minimax-m3.cpp ministral3.cpp muse-glimmer.cpp muse-spark.cpp
-        qwen3-coder.cpp translate-gemma.cpp)
+        olala.cpp qwen3-coder.cpp translate-gemma.cpp)
     if(EXISTS "${LLAMA_PARSERS_DIR}/${_parser_src}")
         target_sources(llamatik_llama_common_obj PRIVATE "${LLAMA_PARSERS_DIR}/${_parser_src}")
     endif()
