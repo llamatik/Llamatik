@@ -274,7 +274,7 @@ The dependency chain is strictly layered — each module only depends on modules
 
 | Library | Version | Versioning |
 |---|---|---|
-| llama.cpp | [v1.1.0](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.0) | Semantic versioning (`vMAJOR.MINOR.PATCH`) |
+| llama.cpp | [v1.1.1](https://github.com/ggml-org/llama.cpp/releases/tag/v1.1.1) | Semantic versioning (`vMAJOR.MINOR.PATCH`) |
 | whisper.cpp | [v1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6) | Semantic versioning (`vMAJOR.MINOR.PATCH`) |
 | stable-diffusion.cpp | [master-1088-32d516c](https://github.com/leejet/stable-diffusion.cpp/releases/tag/master-1088-32d516c) | Git tag (no semver) |
 
