@@ -18,16 +18,7 @@ import com.llamatik.app.platform.ServiceClient
 import com.llamatik.app.platform.addBytesToFile
 import com.llamatik.app.platform.writeToFile
 import com.russhwolf.settings.Settings
-import io.ktor.client.call.body
-import io.ktor.client.request.prepareGet
-import io.ktor.http.contentLength
-import io.ktor.http.isSuccess
-import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.io.readByteArray
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -88,67 +79,33 @@ class ModelsRepository(private val service: ServiceClient) {
         fileName: String,
         onProgress: ((downloaded: Long, total: Long) -> Unit)? = null
     ): LlamatikTempFile {
-        val file = LlamatikTempFile(fileName)
-        val ctx = currentCoroutineContext()
+        var file = LlamatikTempFile(fileName)
+
+        // A connection that breaks part way is resumed from the bytes already written (see downloadResumable).
+        val sink = if (PlatformInfo.isWasm) {
+            object : DownloadSink {
+                // IMPORTANT: suspend + await the IndexedDB write
+                override suspend fun append(bytes: ByteArray) = bytes.addBytesToFile(fileName)
+
+                // overwrite/reset any previous partial file for this name
+                override suspend fun reset() = ByteArray(0).writeToFile(fileName)
+            }.also { it.reset() }
+        } else {
+            object : DownloadSink {
+                override suspend fun append(bytes: ByteArray) = file.appendBytes(bytes)
+
+                override suspend fun reset() {
+                    runCatching { file.delete(file.absolutePath()) }
+                    file = LlamatikTempFile(fileName)
+                }
+            }
+        }
 
         try {
-            service.httpClient.prepareGet(url).execute { httpResponse ->
-                if (!httpResponse.status.isSuccess()) {
-                    throw IllegalStateException("HTTP ${httpResponse.status.value} downloading $url")
-                }
-                val channel: ByteReadChannel = httpResponse.body()
-                val totalBytes = httpResponse.contentLength() ?: -1L
-                var downloaded = 0L
-
-                Logger.d("${localization.downloading} ${if (totalBytes > 0) "$totalBytes bytes" else "unknown size"}")
-
-                if (PlatformInfo.isWasm) {
-                    // overwrite/reset any previous partial file for this name
-                    ByteArray(0).writeToFile(fileName)
-
-                    while (!channel.isClosedForRead) {
-                        ctx.ensureActive()
-
-                        val packet = channel.readRemaining(DEFAULT_BUFFER_SIZE.toLong())
-                        while (!packet.exhausted()) {
-                            ctx.ensureActive()
-
-                            val bytes = packet.readByteArray()
-                            if (bytes.isEmpty()) break
-
-                            downloaded += bytes.size
-                            // IMPORTANT: suspend + await IndexedDB write
-                            bytes.addBytesToFile(fileName)
-
-                            onProgress?.invoke(downloaded, totalBytes)
-                        }
-                    }
-
-                    Logger.d(localization.downloadFinished)
-                    return@execute
-                }
-
-                // ---- Native path (existing behavior) ----
-                while (!channel.isClosedForRead) {
-                    ctx.ensureActive()
-
-                    val packet = channel.readRemaining(DEFAULT_BUFFER_SIZE.toLong())
-                    while (!packet.exhausted()) {
-                        ctx.ensureActive()
-
-                        val bytes = packet.readByteArray()
-                        if (bytes.isEmpty()) break
-
-                        downloaded += bytes.size
-                        file.appendBytes(bytes)
-                        onProgress?.invoke(downloaded, totalBytes)
-                    }
-                }
-
-                file.close()
-                Logger.d(localization.downloadFinished)
-            }
-
+            Logger.d("${localization.downloading} $url")
+            service.httpClient.downloadResumable(url, sink, onProgress = onProgress)
+            if (!PlatformInfo.isWasm) file.close()
+            Logger.d(localization.downloadFinished)
             return file
         } catch (e: CancellationException) {
             Logger.d(e) { "Download cancelled for $url" }
