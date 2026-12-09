@@ -74,7 +74,19 @@ struct JniStreamCtx {
     jmethodID onComplete;
     jmethodID onError;
     std::string utf8_buf;  // incomplete multi-byte UTF-8 tail from the previous chunk
+    int64_t   session = -1;  // the session being streamed, or -1 for the shared generator
 };
+
+// A Kotlin callback that throws leaves its exception pending, and no further JNI call may be made
+// while it is. Once that happens, stop calling back and stop the generation; the exception reaches
+// the Kotlin caller when the native call returns. Cancelling is idempotent, so repeated calls are
+// harmless.
+static bool jni_callback_failed(JniStreamCtx *c) {
+    if (!c->env->ExceptionCheck()) return false;
+    if (c->session >= 0) llama_session_cancel(c->session);
+    else llama_generate_cancel();
+    return true;
+}
 
 static bool resolve_stream_methods(JNIEnv *env, jobject cb,
         jmethodID &onDelta, jmethodID &onComplete, jmethodID &onError) {
@@ -87,13 +99,16 @@ static bool resolve_stream_methods(JNIEnv *env, jobject cb,
 }
 
 static void jni_flush_utf8(JniStreamCtx *c) {
-    if (c->utf8_buf.empty()) return;
+    if (c->utf8_buf.empty() || jni_callback_failed(c)) return;
     size_t safe = utf8_complete_prefix_len(c->utf8_buf.data(), c->utf8_buf.size());
     if (safe == 0) return;
     std::string to_send(c->utf8_buf.data(), safe);
     c->utf8_buf.erase(0, safe);
     jstring js = c->env->NewStringUTF(to_send.c_str());
-    if (js) { c->env->CallVoidMethod(c->callback, c->onDelta, js); c->env->DeleteLocalRef(js); }
+    if (js) {
+        c->env->CallVoidMethod(c->callback, c->onDelta, js);
+        c->env->DeleteLocalRef(js);
+    }
 }
 
 static void jni_on_delta(const char *text, void *user) {
@@ -106,11 +121,13 @@ static void jni_on_delta(const char *text, void *user) {
 static void jni_on_done(void *user) {
     auto *c = static_cast<JniStreamCtx *>(user);
     jni_flush_utf8(c);  // flush any complete UTF-8 bytes still in the buffer
+    if (jni_callback_failed(c)) return;
     c->env->CallVoidMethod(c->callback, c->onComplete);
 }
 
 static void jni_on_error(const char *msg, void *user) {
     auto *c = static_cast<JniStreamCtx *>(user);
+    if (jni_callback_failed(c)) return;
     jstring js = c->env->NewStringUTF(msg ? msg : "unknown error");
     if (js) { c->env->CallVoidMethod(c->callback, c->onError, js); c->env->DeleteLocalRef(js); }
 }
@@ -464,6 +481,7 @@ Java_com_llamatik_core_platform_LlamaBridge_nativeSessionStream(
 
     const char *prompt = env->GetStringUTFChars(jPrompt, nullptr);
     JniStreamCtx ctx{env, jCb, onDelta, onComplete, onError};
+    ctx.session = (int64_t)handle;
     llama_session_stream((int64_t)handle, prompt, jni_on_delta, jni_on_done, jni_on_error, &ctx);
     env->ReleaseStringUTFChars(jPrompt, prompt);
 }
