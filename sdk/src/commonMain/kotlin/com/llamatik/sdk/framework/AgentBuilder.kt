@@ -1,5 +1,6 @@
 package com.llamatik.sdk.framework
 
+import com.llamatik.core.platform.InferenceBackend
 import com.llamatik.sdk.agent.AgentExecutor
 import com.llamatik.sdk.agent.AgentTool
 import com.llamatik.sdk.agent.ToolRegistry
@@ -38,6 +39,8 @@ class AgentBuilder {
     private var pipeline: PromptPipeline = PromptPipeline.Default
     private var executor: AgentExecutor? = null
     private var maxToolRounds: Int = 5
+    private var backend: InferenceBackend? = null
+    private var streamIdleTimeoutMs: Long = 120_000
     private val toolRegistry = ToolRegistry()
 
     fun name(value: String) { name = value }
@@ -59,6 +62,12 @@ class AgentBuilder {
     fun pipeline(value: PromptPipeline) { pipeline = value }
     fun executor(value: AgentExecutor) { executor = value }
     fun maxToolRounds(value: Int) { maxToolRounds = value }
+
+    /** Runs inference on [value] instead of the model loaded in `LlamaBridge`. */
+    fun backend(value: InferenceBackend) { backend = value }
+
+    /** Fails a turn if the backend is silent and never completes for [millis] ms. 0 disables. */
+    fun streamIdleTimeoutMs(millis: Long) { streamIdleTimeoutMs = millis }
 
     fun tools(block: ToolsScope.() -> Unit) {
         ToolsScope(toolRegistry).block()
@@ -83,6 +92,8 @@ class AgentBuilder {
         pipeline = pipeline,
         executor = executor,
         maxToolRounds = maxToolRounds,
+        backend = backend,
+        streamIdleTimeoutMs = streamIdleTimeoutMs,
     )
 }
 

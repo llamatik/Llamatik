@@ -1,5 +1,6 @@
 package com.llamatik.sdk.framework
 
+import com.llamatik.core.platform.InferenceBackend
 import com.llamatik.sdk.agent.AgentExecutor
 import com.llamatik.sdk.agent.ToolRegistry
 import com.llamatik.sdk.chat.Gemma3
@@ -21,4 +22,7 @@ data class AgentConfig(
     val pipeline: PromptPipeline = PromptPipeline.Default,
     val executor: AgentExecutor? = null,
     val maxToolRounds: Int = 5,
+    val backend: InferenceBackend? = null,
+    /** Fails a turn when the backend produces no output and never completes for this long. 0 disables. */
+    val streamIdleTimeoutMs: Long = 120_000,
 )

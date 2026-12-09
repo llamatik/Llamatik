@@ -5,12 +5,18 @@ import com.llamatik.sdk.agent.AgentToolResult
 import com.llamatik.sdk.agent.ToolCallParser
 import com.llamatik.sdk.chat.ChatMessage
 import com.llamatik.sdk.chat.ChatRunner
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
 
 class Agent internal constructor(val config: AgentConfig) {
 
@@ -31,6 +37,15 @@ class Agent internal constructor(val config: AgentConfig) {
         var roundsLeft = config.maxToolRounds
         var finalOutput = ""
 
+        // Moves the user message from the pipeline into memory, once, so that it stays in the
+        // prompt of every later round and precedes the replies in the history.
+        fun storeUserMessage() {
+            if (workingMessage.isNotBlank()) {
+                config.memory.add(ChatMessage(ChatMessage.Role.User, workingMessage))
+            }
+            workingMessage = ""
+        }
+
         fun currentMessages(): List<ChatMessage> {
             val msgs = config.pipeline.build(
                 userMessage = workingMessage,
@@ -50,9 +65,11 @@ class Agent internal constructor(val config: AgentConfig) {
             _events.tryEmit(AgentEvent.Thinking)
             _events.tryEmit(AgentEvent.StreamStarted)
 
-            val acc = StringBuilder()
-            var streamDone = false
-            var streamError: String? = null
+            // Completed with the error message, or null on success. Backends may return before they
+            // finish (RemoteInferenceBackend streams from another coroutine), so wait for the callback.
+            val finished = CompletableDeferred<String?>()
+            // Pinged on every delta so the idle timeout below only fires when the backend goes silent.
+            val activity = Channel<Unit>(Channel.CONFLATED)
 
             ChatRunner.stream(
                 system = systemPrompt,
@@ -60,32 +77,47 @@ class Agent internal constructor(val config: AgentConfig) {
                 template = config.template,
                 maxTokens = config.maxTokens,
                 contextTokens = config.contextLength,
+                backend = config.backend,
                 onDelta = { chunk ->
+                    activity.trySend(Unit)
                     if (chunk.isEmpty()) return@stream
-                    acc.append(chunk)
                     trySend(AgentStreamChunk.Delta(chunk))
                     _events.tryEmit(AgentEvent.StreamDelta(chunk))
                 },
                 onComplete = { final ->
-                    streamDone = true
                     finalOutput = final
                     _events.tryEmit(AgentEvent.StreamCompleted(final))
+                    finished.complete(null)
                 },
                 onError = { err ->
-                    streamError = err
                     _events.tryEmit(AgentEvent.StreamError(err))
+                    finished.complete(err)
                 }
             )
 
-            val err = streamError
+            // A backend that returns without ever calling onComplete/onError would hang the turn
+            // forever; give up once it has been silent for streamIdleTimeoutMs.
+            val idleMs = config.streamIdleTimeoutMs
+            if (idleMs > 0) {
+                while (!finished.isCompleted) {
+                    val signalled = withTimeoutOrNull(idleMs.milliseconds) {
+                        select {
+                            finished.onAwait { }
+                            activity.onReceive { }
+                        }
+                    }
+                    if (signalled == null) {
+                        finished.complete("Inference backend stopped responding (no output for ${idleMs / 1000}s)")
+                    }
+                }
+            }
+            val err = finished.await()
             if (err != null) {
                 trySend(AgentStreamChunk.Failure(err))
                 _events.tryEmit(AgentEvent.TurnCompleted(finalOutput))
                 keepGoing = false
                 break
             }
-
-            if (!streamDone) finalOutput = acc.toString()
 
             // Tool call detection
             val executor = config.executor
@@ -114,15 +146,14 @@ class Agent internal constructor(val config: AgentConfig) {
 
                 trySend(AgentStreamChunk.ToolResult(call.toolId, summary, success))
 
+                storeUserMessage()
                 // Inject tool result back into memory and continue inference
                 config.memory.add(ChatMessage(ChatMessage.Role.Assistant, finalOutput))
                 config.memory.add(ChatMessage(ChatMessage.Role.User, "Tool '${call.toolId}' result: $summary"))
                 _events.tryEmit(AgentEvent.MemoryUpdated(config.memory.size()))
-
-                workingMessage = ""
             } else {
                 // No tool call → final response
-                config.memory.add(ChatMessage(ChatMessage.Role.User, userMessage))
+                storeUserMessage()
                 config.memory.add(ChatMessage(ChatMessage.Role.Assistant, finalOutput))
                 (config.memory as? SummaryMemory)?.maybeCompress()
                 _events.tryEmit(AgentEvent.MemoryUpdated(config.memory.size()))
@@ -136,6 +167,9 @@ class Agent internal constructor(val config: AgentConfig) {
 
         awaitClose()
     }
+        // Generation blocks this producer and the callbacks can only trySend, so the collector
+        // cannot drain the channel until the turn ends. A bounded buffer would drop chunks.
+        .buffer(Channel.UNLIMITED)
 
     suspend fun run(
         userMessage: String,

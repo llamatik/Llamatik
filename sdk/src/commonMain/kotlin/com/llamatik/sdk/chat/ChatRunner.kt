@@ -24,7 +24,8 @@ object ChatRunner {
         onError: (String) -> Unit,
     ) {
         val windowedMessages = windowHistory(messages, system, contextTokens, maxTokens)
-        val nativePrompt = buildNativePrompt(system, contexts, windowedMessages)
+        // The native chat template belongs to the model loaded in LlamaBridge, not to a custom backend.
+        val nativePrompt = if (backend == null) buildNativePrompt(system, contexts, windowedMessages) else null
         val prompt: String
         val stop: List<String>
         if (nativePrompt != null) {
