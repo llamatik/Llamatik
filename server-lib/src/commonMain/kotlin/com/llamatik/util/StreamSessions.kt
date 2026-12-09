@@ -1,5 +1,6 @@
 package com.llamatik.util
 
+import com.llamatik.api.OkResponse
 import com.llamatik.core.platform.GenStream
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -224,6 +225,16 @@ internal object StreamSessions {
         return Attach.Session(session, 0)
     }
 
+    /**
+     * Stops stream [streamId] at once instead of waiting [ABANDON_AFTER_MS] for a reconnect. Clients
+     * still attached receive an error event. Returns false when the stream is unknown or expired.
+     */
+    suspend fun cancel(streamId: String): Boolean {
+        val session = lock.withLock { sessions[streamId] } ?: return false
+        session.abandon("Cancelled by client")
+        return true
+    }
+
     private fun scheduleRemoval(session: StreamSession) {
         scope.launch {
             delay(RETAIN_FINISHED_MS)
@@ -233,6 +244,20 @@ internal object StreamSessions {
 
     private fun randomId(): String =
         buildString { repeat(2) { append(kotlin.random.Random.nextLong().toULong().toString(16)) } }
+}
+
+/** The client-chosen stream id, or null when it is missing, blank or oversized. */
+private fun ApplicationCall.streamIdOrNull(): String? =
+    request.headers[STREAM_ID_HEADER]?.takeIf { it.isNotBlank() && it.length <= 128 }
+
+/** Responds to a request that cancels the stream named by its [STREAM_ID_HEADER]. */
+internal suspend fun ApplicationCall.respondStreamCancel() {
+    val streamId = streamIdOrNull()
+    when {
+        streamId == null -> respond(HttpStatusCode.BadRequest, "Missing $STREAM_ID_HEADER")
+        StreamSessions.cancel(streamId) -> respond(HttpStatusCode.OK, OkResponse())
+        else -> respond(HttpStatusCode.NotFound, "Unknown stream")
+    }
 }
 
 /**
@@ -247,7 +272,7 @@ internal suspend fun ApplicationCall.respondResumableStream(
     onAbandon: suspend () -> Unit,
     run: (GenStream) -> Unit,
 ) {
-    val streamId = request.headers[STREAM_ID_HEADER]?.takeIf { it.isNotBlank() && it.length <= 128 }
+    val streamId = streamIdOrNull()
     val lastEventId = request.headers[LAST_EVENT_ID_HEADER]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
     when (val attach = StreamSessions.attachOrStart(streamId, lastEventId, onAbandon, run)) {
         Attach.Gone -> respond(HttpStatusCode.Gone, "Stream expired")

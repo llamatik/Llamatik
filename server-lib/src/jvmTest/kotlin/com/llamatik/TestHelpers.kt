@@ -11,6 +11,7 @@ import com.llamatik.routes.generationRoutes
 import com.llamatik.routes.multimodalRoutes
 import com.llamatik.routes.stableDiffusionRoutes
 import com.llamatik.routes.statusRoutes
+import com.llamatik.routes.streamRoutes
 import com.llamatik.routes.whisperRoutes
 import com.llamatik.stablediffusion.StableDiffusionServicePort
 import com.llamatik.status.ModelRegistry
@@ -50,6 +51,7 @@ fun withTestApp(
             whisperRoutes(whisper)
             stableDiffusionRoutes(sd)
             multimodalRoutes(multimodal)
+            streamRoutes()
         }
     }
     block()
