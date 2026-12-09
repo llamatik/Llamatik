@@ -5,6 +5,7 @@ import com.llamatik.sdk.agent.AgentToolResult
 import com.llamatik.sdk.agent.ToolCallParser
 import com.llamatik.sdk.chat.ChatMessage
 import com.llamatik.sdk.chat.ChatRunner
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -71,7 +72,7 @@ class Agent internal constructor(val config: AgentConfig) {
             // Pinged on every delta so the idle timeout below only fires when the backend goes silent.
             val activity = Channel<Unit>(Channel.CONFLATED)
 
-            ChatRunner.stream(
+            val generation = ChatRunner.stream(
                 system = systemPrompt,
                 messages = messages,
                 template = config.template,
@@ -98,20 +99,27 @@ class Agent internal constructor(val config: AgentConfig) {
             // A backend that returns without ever calling onComplete/onError would hang the turn
             // forever; give up once it has been silent for streamIdleTimeoutMs.
             val idleMs = config.streamIdleTimeoutMs
-            if (idleMs > 0) {
-                while (!finished.isCompleted) {
-                    val signalled = withTimeoutOrNull(idleMs.milliseconds) {
-                        select {
-                            finished.onAwait { }
-                            activity.onReceive { }
+            val err = try {
+                if (idleMs > 0) {
+                    while (!finished.isCompleted) {
+                        val signalled = withTimeoutOrNull(idleMs.milliseconds) {
+                            select {
+                                finished.onAwait { }
+                                activity.onReceive { }
+                            }
+                        }
+                        if (signalled == null) {
+                            generation.cancel()
+                            finished.complete("Inference backend stopped responding (no output for ${idleMs / 1000}s)")
                         }
                     }
-                    if (signalled == null) {
-                        finished.complete("Inference backend stopped responding (no output for ${idleMs / 1000}s)")
-                    }
                 }
+                finished.await()
+            } catch (e: CancellationException) {
+                // The collector went away mid-generation: stop the backend instead of letting it run on.
+                generation.cancel()
+                throw e
             }
-            val err = finished.await()
             if (err != null) {
                 trySend(AgentStreamChunk.Failure(err))
                 _events.tryEmit(AgentEvent.TurnCompleted(finalOutput))
