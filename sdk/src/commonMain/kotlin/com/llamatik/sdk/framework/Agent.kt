@@ -14,6 +14,9 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
 
 class Agent internal constructor(val config: AgentConfig) {
 
@@ -65,6 +68,8 @@ class Agent internal constructor(val config: AgentConfig) {
             // Completed with the error message, or null on success. Backends may return before they
             // finish (RemoteInferenceBackend streams from another coroutine), so wait for the callback.
             val finished = CompletableDeferred<String?>()
+            // Pinged on every delta so the idle timeout below only fires when the backend goes silent.
+            val activity = Channel<Unit>(Channel.CONFLATED)
 
             ChatRunner.stream(
                 system = systemPrompt,
@@ -74,6 +79,7 @@ class Agent internal constructor(val config: AgentConfig) {
                 contextTokens = config.contextLength,
                 backend = config.backend,
                 onDelta = { chunk ->
+                    activity.trySend(Unit)
                     if (chunk.isEmpty()) return@stream
                     trySend(AgentStreamChunk.Delta(chunk))
                     _events.tryEmit(AgentEvent.StreamDelta(chunk))
@@ -89,6 +95,22 @@ class Agent internal constructor(val config: AgentConfig) {
                 }
             )
 
+            // A backend that returns without ever calling onComplete/onError would hang the turn
+            // forever; give up once it has been silent for streamIdleTimeoutMs.
+            val idleMs = config.streamIdleTimeoutMs
+            if (idleMs > 0) {
+                while (!finished.isCompleted) {
+                    val signalled = withTimeoutOrNull(idleMs.milliseconds) {
+                        select {
+                            finished.onAwait { }
+                            activity.onReceive { }
+                        }
+                    }
+                    if (signalled == null) {
+                        finished.complete("Inference backend stopped responding (no output for ${idleMs / 1000}s)")
+                    }
+                }
+            }
             val err = finished.await()
             if (err != null) {
                 trySend(AgentStreamChunk.Failure(err))

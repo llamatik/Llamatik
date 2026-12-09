@@ -40,6 +40,7 @@ class AgentBuilder {
     private var executor: AgentExecutor? = null
     private var maxToolRounds: Int = 5
     private var backend: InferenceBackend? = null
+    private var streamIdleTimeoutMs: Long = 120_000
     private val toolRegistry = ToolRegistry()
 
     fun name(value: String) { name = value }
@@ -65,6 +66,9 @@ class AgentBuilder {
     /** Runs inference on [value] instead of the model loaded in `LlamaBridge`. */
     fun backend(value: InferenceBackend) { backend = value }
 
+    /** Fails a turn if the backend is silent and never completes for [millis] ms. 0 disables. */
+    fun streamIdleTimeoutMs(millis: Long) { streamIdleTimeoutMs = millis }
+
     fun tools(block: ToolsScope.() -> Unit) {
         ToolsScope(toolRegistry).block()
     }
@@ -89,6 +93,7 @@ class AgentBuilder {
         executor = executor,
         maxToolRounds = maxToolRounds,
         backend = backend,
+        streamIdleTimeoutMs = streamIdleTimeoutMs,
     )
 }
 

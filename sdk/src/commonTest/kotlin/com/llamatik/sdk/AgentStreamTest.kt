@@ -75,4 +75,20 @@ class AgentStreamTest {
         assertEquals("boom", assertIs<AgentStreamChunk.Failure>(chunks.first()).message)
         assertIs<AgentStreamChunk.Done>(chunks.last())
     }
+
+    @Test
+    fun streamFailsWhenBackendNeverCompletes() = runTest {
+        val silent = object : InferenceBackend {
+            override fun generateStream(prompt: String, stream: GenStream) = Unit
+        }
+        val agent = Agent {
+            template(Plain)
+            backend(silent)
+            streamIdleTimeoutMs(200)
+        }
+        val chunks = agent.stream("Hi").toList()
+
+        assertIs<AgentStreamChunk.Failure>(chunks.first())
+        assertIs<AgentStreamChunk.Done>(chunks.last())
+    }
 }

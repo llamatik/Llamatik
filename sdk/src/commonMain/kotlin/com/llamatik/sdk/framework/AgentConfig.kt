@@ -23,4 +23,6 @@ data class AgentConfig(
     val executor: AgentExecutor? = null,
     val maxToolRounds: Int = 5,
     val backend: InferenceBackend? = null,
+    /** Fails a turn when the backend produces no output and never completes for this long. 0 disables. */
+    val streamIdleTimeoutMs: Long = 120_000,
 )

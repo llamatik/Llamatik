@@ -90,6 +90,8 @@ agent.stream("Explain coroutines.").collect { chunk ->
 
 By default the agent runs on the model loaded in `LlamaBridge`. To run it on another `InferenceBackend` (for example `RemoteInferenceBackend`, or a fake in tests), pass `backend(...)`. The prompt is then rendered with `template(...)`, so set the template that matches the backend's model.
 
+If a backend returns without ever completing, the turn fails with `AgentStreamChunk.Failure` after 120 s of silence; adjust with `streamIdleTimeoutMs(millis)` (`0` disables).
+
 ### Agent Platform Module (`com.llamatik:sdk-agent`)
 
 A production-ready agentic runtime for host-app integration:
