@@ -8,6 +8,11 @@ import com.llamatik.sdk.chat.ChatMessage
 import com.llamatik.sdk.chat.ChatRunner
 import com.llamatik.sdk.chat.Gemma3
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonObject
 
 class AgentPlanner(
     private val toolRegistry: ToolRegistry,
@@ -93,18 +98,67 @@ class AgentPlanner(
             ?: return PlannerResult.ConversationalResponse(raw.trim())
 
         return runCatching {
-            val plan = json.decodeFromString(ExecutionPlan.serializer(), jsonBlock)
+            val plan = json.decodeFromJsonElement(ExecutionPlan.serializer(), normalizePlan(jsonBlock))
             // Validate all tool ids exist
             val unknown = plan.steps.mapNotNull { step ->
                 step.toolId.takeUnless { toolRegistry.get(it) != null }
             }
             if (unknown.isNotEmpty()) {
-                return PlannerResult.Failure("Unknown tools: ${unknown.joinToString()}")
+                // The model asked for something this device has no tool for (e.g. the calendar on desktop).
+                // Say so instead of reporting an AI failure.
+                Logger.w("AgentPlanner: model requested unknown tools: ${unknown.joinToString()}")
+                return PlannerResult.ConversationalResponse(unavailableToolsMessage())
             }
             PlannerResult.Plan(plan)
         }.getOrElse {
             Logger.w("AgentPlanner: JSON parse failed for block: $jsonBlock — ${it.message}")
-            PlannerResult.ConversationalResponse(raw.trim())
+            // Something shaped like a plan that cannot be read is not an answer to show; any other JSON
+            // the user may have asked for is.
+            if (looksLikePlan(jsonBlock)) {
+                PlannerResult.ConversationalResponse(
+                    "I couldn't work out how to do that. Try rephrasing the request.",
+                )
+            } else {
+                PlannerResult.ConversationalResponse(raw.trim())
+            }
+        }
+    }
+
+    private fun looksLikePlan(block: String): Boolean =
+        runCatching { json.parseToJsonElement(block).jsonObject.containsKey("steps") }.getOrDefault(false)
+
+    /**
+     * Models put non-string values in `arguments` (lists, numbers, nested objects) although tools take
+     * strings. Turn them into text so one such value does not make the whole plan unreadable.
+     */
+    private fun normalizePlan(block: String): JsonObject {
+        val root = json.parseToJsonElement(block).jsonObject
+        val steps = (root["steps"] as? JsonArray)?.map { step ->
+            val obj = step.jsonObject
+            val args = obj["arguments"] as? JsonObject ?: return@map obj
+            JsonObject(
+                obj + ("arguments" to JsonObject(
+                    args.mapValues { (_, value) ->
+                        JsonPrimitive(
+                            when (value) {
+                                is JsonNull -> ""
+                                is JsonPrimitive -> value.content
+                                else -> value.toString()
+                            },
+                        )
+                    },
+                )),
+            )
+        } ?: return root
+        return JsonObject(root + ("steps" to JsonArray(steps)))
+    }
+
+    private fun unavailableToolsMessage(): String {
+        val names = toolRegistry.availableTools().joinToString(", ") { it.displayName }
+        return if (names.isEmpty()) {
+            "I can't do that on this device: no actions are available here."
+        } else {
+            "I can't do that on this device. The actions available here are: $names."
         }
     }
 

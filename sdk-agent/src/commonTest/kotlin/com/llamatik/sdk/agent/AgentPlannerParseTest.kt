@@ -12,7 +12,9 @@ import com.llamatik.sdk.agent.tools.ToolResult
 import com.llamatik.sdk.agent.tools.ToolSchema
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class AgentPlannerParseTest {
 
@@ -50,5 +52,46 @@ class AgentPlannerParseTest {
     @Test
     fun `plain text stays conversation`() {
         assertEquals("Hello!", assertIs<PlannerResult.ConversationalResponse>(planner.parsePlan("Hello!")).text)
+    }
+
+    @Test
+    fun `a tool this device does not have is explained, not reported as an AI failure`() {
+        val result = planner.parsePlan("""{"steps": [{"tool": "add_to_calendar", "arguments": {}, "stepId": "s1", "dependsOn": []}]}""")
+        val text = assertIs<PlannerResult.ConversationalResponse>(result).text
+        assertTrue(text.contains("Calendar"), text)
+    }
+
+    @Test
+    fun `non-string arguments are turned into text instead of breaking the plan`() {
+        val result = planner.parsePlan(
+            """{"steps": [{"tool": "calendar.create_event", "arguments": {"title": "Call dad", "duration_minutes": 30, "tags": ["a", "b"]}, "stepId": "s1"}]}""",
+        )
+        val step = assertIs<PlannerResult.Plan>(result).executionPlan.steps.single()
+        assertEquals("30", step.arguments["duration_minutes"])
+        assertEquals("""["a","b"]""", step.arguments["tags"])
+    }
+
+    @Test
+    fun `an invented plan with list arguments is explained and never shown as JSON`() {
+        val result = planner.parsePlan(
+            """{"steps": [{"tool": "browser.list_items", "arguments": {"items": ["a", "b"]}}], "confidence": 0.9}""",
+        )
+        val text = assertIs<PlannerResult.ConversationalResponse>(result).text
+        assertTrue(text.contains("Calendar"), text)
+        assertFalse(text.contains("steps"), text)
+    }
+
+    @Test
+    fun `an unreadable plan is not shown as JSON`() {
+        val text = assertIs<PlannerResult.ConversationalResponse>(
+            planner.parsePlan("""{"steps": "none"}"""),
+        ).text
+        assertFalse(text.contains("steps"), text)
+    }
+
+    @Test
+    fun `json that is not a plan is still shown`() {
+        val json = """{"name": "Llamatik", "version": 2}"""
+        assertEquals(json, assertIs<PlannerResult.ConversationalResponse>(planner.parsePlan(json)).text)
     }
 }
