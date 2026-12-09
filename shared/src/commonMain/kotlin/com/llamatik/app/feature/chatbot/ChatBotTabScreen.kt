@@ -72,6 +72,7 @@ import com.llamatik.app.AppBrand
 import com.llamatik.app.feature.chatbot.ui.AiGeneratedIndicator
 import com.llamatik.app.feature.chatbot.ui.ChatInputBox
 import com.llamatik.app.feature.chatbot.ui.shouldShowAiGeneratedIndicator
+import com.llamatik.app.feature.chatbot.ui.textForCopy
 import com.llamatik.app.feature.chatbot.viewmodel.ChatBotSideEffects
 import com.llamatik.app.feature.chatbot.viewmodel.ChatBotState
 import com.llamatik.app.feature.chatbot.viewmodel.ChatBotViewModel
@@ -798,7 +799,7 @@ class ChatBotTabScreen : Screen {
 
                 if (!message.hasImage) {
                     IconButton(
-                        onClick = { clipboard.setText(AnnotatedString(message.text)) },
+                        onClick = { clipboard.setText(AnnotatedString(textForCopy(message, localization.aiGeneratedLabel))) },
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(

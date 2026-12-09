@@ -53,6 +53,7 @@ import com.llamatik.app.feature.debugmenu.viewmodel.DebugMenuViewModel
 import com.llamatik.app.feature.models.ModelsTabScreen
 import com.llamatik.app.feature.privacy.DiagnosticsConsentRepository
 import com.llamatik.app.feature.privacy.DiagnosticsSettingsRow
+import com.llamatik.app.feature.provenance.VisibleLabelSettingsRow
 import com.llamatik.app.feature.server.ServerConnectionRepository
 import com.llamatik.app.feature.server.ServerSettingsScreen
 import com.llamatik.app.feature.sharing.ShareDeviceRepository
@@ -69,6 +70,7 @@ import com.llamatik.app.ui.screens.AboutScreen
 import com.llamatik.app.ui.screens.OnboardingScreen
 import com.llamatik.app.ui.theme.LlamatikTheme
 import com.llamatik.app.ui.theme.Typography
+import com.russhwolf.settings.Settings
 import org.koin.mp.KoinPlatform
 
 class SettingsTabScreen : Screen {
@@ -238,6 +240,9 @@ class SettingsTabScreen : Screen {
                                 onClick = onShowOnboarding
                             )
                         }
+
+                        Spacer(Modifier.size(16.dp))
+                        VisibleLabelSettingsRow(remember { KoinPlatform.getKoin().get<Settings>() })
 
                         if (diagnosticsConsent.isSupported) {
                             Spacer(Modifier.size(16.dp))

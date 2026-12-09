@@ -291,6 +291,8 @@ internal object JapaneseLocalization : Localization {
     override val aiGeneratedLabel = "AI生成"
     override val aiGeneratedInfoDescription = "AI生成コンテンツについて"
     override val aiGeneratedInfoText = "回答は、お使いのデバイス、または接続を選択したLlamatikデバイス上で動作するAIモデルによって生成されます。不正確な場合があります。"
+    override val visibleAiLabelTitle = "AI ラベルを表示"
+    override val visibleAiLabelDescription = "保存する画像と動画に「AI GENERATED」ラベルを追加します。"
     override val onboardingTransparencyNotice = "LlamatikはAI生成モデルを実行します。これらのモデルが生成するコンテンツはAIによって生成されたものであり、不正確な場合があります。"
     override val saveImageToGallery = "画像を保存"
     override val imageSavedToGallery = "画像をギャラリーに保存しました。"

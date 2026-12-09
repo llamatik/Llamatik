@@ -1,6 +1,7 @@
 package com.llamatik.app.feature.provenance
 
 import com.llamatik.app.feature.chatbot.ui.shouldShowAiGeneratedIndicator
+import com.llamatik.app.feature.chatbot.ui.textForCopy
 import com.llamatik.app.feature.chatbot.viewmodel.ChatUiModel
 import com.llamatik.app.localization.AvailableLanguages
 import com.llamatik.app.localization.Localization
@@ -17,6 +18,7 @@ import com.llamatik.app.localization.translations.PortugueseLocalization
 import com.llamatik.app.localization.translations.RussianLocalization
 import com.llamatik.app.localization.translations.SpanishLocalization
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -40,6 +42,17 @@ class AiGeneratedTransparencyTest {
     @Test
     fun emptyAssistantPlaceholderShowsNoIndicator() {
         assertFalse(shouldShowAiGeneratedIndicator(ChatUiModel.Message("", bot)))
+    }
+
+    @Test
+    fun copiedAssistantTextCarriesDisclosure() {
+        val copied = textForCopy(ChatUiModel.Message("Hello", bot), "AI generated")
+        assertEquals("Hello\n\n— AI generated", copied)
+    }
+
+    @Test
+    fun copiedUserTextIsUnchanged() {
+        assertEquals("Hello", textForCopy(ChatUiModel.Message("Hello", me), "AI generated"))
     }
 
     private val all: List<Localization> = listOf(

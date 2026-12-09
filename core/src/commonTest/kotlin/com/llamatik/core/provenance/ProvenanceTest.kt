@@ -102,4 +102,46 @@ class ProvenanceTest {
         assertFalse(out.provenanceApplied)
         assertTrue(out.bytes.isNotEmpty()) // generation/export still succeeds
     }
+
+    @Test
+    fun textDisclosureIsAppendedOnceAndSkipsBlank() {
+        val marked = TextProvenance.withDisclosure("Hello  \n")
+        assertEquals("Hello\n\n— AI generated", marked)
+        assertTrue(TextProvenance.isMarked(marked))
+        assertEquals(marked, TextProvenance.withDisclosure(marked))
+        assertEquals("  ", TextProvenance.withDisclosure("  "))
+        assertEquals("Hola\n\n— IA generada", GeneratedContentExporter.markText("Hola", "IA generada"))
+    }
+
+    @Test
+    fun sharingLeavesBareUrlsUntouched() {
+        assertEquals("https://llamatik.com/x", TextProvenance.forSharing("https://llamatik.com/x"))
+        assertEquals("See https://a.b\n\n— AI generated", TextProvenance.forSharing("See https://a.b"))
+    }
+
+    @Test
+    fun visibleLabelDrawsBadgeOnCopyAndKeepsPngValid() {
+        val w = 256; val h = 128
+        val src = ByteArray(w * h * 4) { 0x80.toByte() }
+        val out = VisibleLabel.apply(src, w, h)
+        assertEquals(src.size, out.size)
+        assertTrue(src.all { it == 0x80.toByte() }, "input must not be modified")
+        // Top-left is untouched, bottom-right region changed.
+        assertEquals(0x80.toByte(), out[0])
+        assertTrue(out.indices.any { out[it] != src[it] })
+        val inBadge = (h - 8) * w * 4 + (w - 8) * 4
+        assertTrue(out[inBadge] != src[inBadge])
+
+        val encoded = GeneratedContentExporter.encodePng(
+            src, w, h, GeneratedContentProvenance(GeneratedContentType.IMAGE), visibleLabel = VisibleLabel.DEFAULT_TEXT,
+        )
+        assertTrue(encoded.provenanceApplied)
+        assertTrue(ContentProvenanceReader.isAiGenerated(encoded.bytes, ContentMimeType.PNG))
+    }
+
+    @Test
+    fun visibleLabelSkipsImagesTooSmallToHoldIt() {
+        val src = ByteArray(8 * 8 * 4) { 0x40 }
+        assertTrue(VisibleLabel.apply(src, 8, 8).contentEquals(src))
+    }
 }

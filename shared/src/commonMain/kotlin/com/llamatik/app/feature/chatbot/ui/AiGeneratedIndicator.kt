@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.llamatik.app.feature.chatbot.viewmodel.ChatUiModel
 import com.llamatik.app.localization.Localization
+import com.llamatik.core.provenance.GeneratedContentExporter
 
 /**
  * Whether the "AI generated" indicator applies to [message]: assistant output only (text, image
@@ -33,6 +34,13 @@ import com.llamatik.app.localization.Localization
  */
 fun shouldShowAiGeneratedIndicator(message: ChatUiModel.Message): Boolean =
     !message.isFromMe && (message.text.isNotBlank() || message.hasImage || message.hasVideo)
+
+/**
+ * Text placed on the clipboard when the user copies a message. Assistant text gets a disclosure
+ * line so the AI origin travels with it; the user's own text is copied unchanged.
+ */
+fun textForCopy(message: ChatUiModel.Message, label: String): String =
+    if (message.isFromMe) message.text else GeneratedContentExporter.markText(message.text, label)
 
 /**
  * Small, subtle "AI generated" label. Tapping it explains where responses come from. It says

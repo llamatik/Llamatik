@@ -8,10 +8,13 @@ Llamatik produces AI-generated text, images and video. This document describes h
 |---|---|
 | Chat (assistant text, images, video) | Assistant messages show a small **AI generated** label with an info dialog. User messages never show it. |
 | Onboarding | The "Run models on your device" page states that generated content is AI-generated and may be inaccurate. |
+| Copied text | **Copy** on an assistant message appends a disclosure line (`— AI generated`, localized). Plain text cannot carry XMP, so the marker is visible and easy to delete. User messages are copied unchanged. Text that the agent copies or shares through its clipboard and share tools gets the same line (a bare URL is left as is). |
 | Saved images | The **Save image** action writes a PNG with embedded provenance metadata to the gallery (Android, iOS) or `~/Pictures/Llamatik` (Desktop). Web: not supported. |
 | Saved videos | Saved MP4 files carry the same provenance on Android, iOS and Desktop (`~/Movies/Llamatik`, H.264 via JCodec). On Web the video is recorded with the browser's MediaRecorder and downloaded: MP4 in Chrome/Safari (provenance embedded), WebM in Firefox (**no provenance**). |
 
-No visible watermark is burned into images or video.
+### Visible label (optional)
+
+**Settings → Visible AI label** (off by default) burns a small "AI GENERATED" badge into the bottom-right corner of saved images and videos. Unlike XMP it survives re-encoding and metadata stripping. The badge is drawn with a built-in pixel font, so it is always the English text `AI GENERATED`, whatever the app language. It is applied to images saved from generated pixels and to every frame of saved videos; it is not applied to an image that only exists as an already-encoded PNG, and not on images too small to hold it. XMP metadata is written whether or not this is on.
 
 ## Mechanism: XMP metadata (not C2PA)
 
@@ -68,6 +71,21 @@ if (!encoded.provenanceApplied) { /* encoded.provenanceError explains why */ }
 ```
 
 The library never applies provenance automatically: `StableDiffusionBridge` still returns raw RGBA. Provenance is applied by the Llamatik app at export, and by library users calling `GeneratedContentExporter`. This keeps the public API unchanged.
+
+## Llamatik Server
+
+`POST /v1/stablediffusion/txt2img` and `/img2img` return a PNG with the provenance already embedded by default (`"format": "png"`); the response includes `mimeType` and `provenanceApplied`. Send `"format": "rgba"` to opt out and receive raw pixels with no metadata, for example when you mark the image yourself. Video responses stay raw frames.
+
+## SDK (`Assistant`)
+
+`Assistant` keeps generated images as raw RGBA for display. When content leaves your app, use the export helpers instead of the raw fields:
+
+- `ConversationMessage.textForExport()`: assistant text with the disclosure line, the user's own text unchanged.
+- `ConversationMessage.imageForExport(modelName, visibleLabel)`: a PNG with provenance metadata (and optionally the visible label), or `null` if there is no image.
+
+## Integrators: your own obligations
+
+Llamatik marks what it exports. If you publish AI-generated content, you may have duties of your own under EU AI Act Article 50(4): deployers must disclose deepfakes, and AI-generated text published to inform the public on matters of public interest. Keep the marking in place, do not strip it, and add the disclosure your use case requires. Seek legal advice for your product.
 
 ## Verifying a file
 

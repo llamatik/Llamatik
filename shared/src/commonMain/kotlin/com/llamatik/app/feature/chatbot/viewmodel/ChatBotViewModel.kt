@@ -34,6 +34,7 @@ import com.llamatik.app.feature.news.NewsFeedDetailScreen
 import com.llamatik.app.feature.news.NewsFeedScreen
 import com.llamatik.app.feature.news.repositories.FeedItem
 import com.llamatik.app.feature.news.usecases.GetAllNewsUseCase
+import com.llamatik.app.feature.provenance.VisibleLabelPreference
 import com.llamatik.app.feature.reviews.ReviewRequestManager
 import com.llamatik.app.feature.server.ServerConnectionRepository
 import com.llamatik.app.feature.server.ServerHealth
@@ -66,6 +67,7 @@ import com.llamatik.core.provenance.ContentMimeType
 import com.llamatik.core.provenance.GeneratedContentExporter
 import com.llamatik.core.provenance.GeneratedContentProvenance
 import com.llamatik.core.provenance.GeneratedContentType
+import com.llamatik.core.provenance.VisibleLabel
 import com.llamatik.host.LoadedModels
 import com.llamatik.network.client.LlamatikServerClient
 import com.llamatik.network.client.StreamExpiredException
@@ -1386,6 +1388,10 @@ class ChatBotViewModel(
         _state.value = _state.value.copy(selectedVideoForPlayback = null)
     }
 
+    /** The visible "AI GENERATED" badge text when the user turned it on in Settings, else null. */
+    private fun visibleLabelIfEnabled(): String? =
+        if (VisibleLabelPreference.isEnabled(settings)) VisibleLabel.DEFAULT_TEXT else null
+
     private fun newProvenance(type: GeneratedContentType) = GeneratedContentProvenance(
         contentType = type,
         engine = "stable-diffusion.cpp",
@@ -1405,7 +1411,10 @@ class ChatBotViewModel(
                 val png = message.imagePng
                 when {
                     rgba != null && message.imageWidth != null && message.imageHeight != null ->
-                        GeneratedContentExporter.encodePng(rgba, message.imageWidth, message.imageHeight, provenance)
+                        GeneratedContentExporter.encodePng(
+                            rgba, message.imageWidth, message.imageHeight, provenance,
+                            visibleLabel = visibleLabelIfEnabled(),
+                        )
                     png != null -> GeneratedContentExporter.apply(png, ContentMimeType.PNG, provenance)
                     else -> null
                 }
@@ -1437,8 +1446,10 @@ class ChatBotViewModel(
         provenance: GeneratedContentProvenance? = null,
     ) {
         screenModelScope.launch(AppDispatchersIO) {
+            val label = visibleLabelIfEnabled()
+            val outFrames = if (label == null) frames else frames.map { VisibleLabel.apply(it, width, height, label) }
             val success = VideoSaver.saveVideo(
-                frames, width, height, fps,
+                outFrames, width, height, fps,
                 provenance ?: newProvenance(GeneratedContentType.VIDEO),
             )
             if (success) {

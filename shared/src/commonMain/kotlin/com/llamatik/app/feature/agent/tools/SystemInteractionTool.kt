@@ -1,6 +1,7 @@
 package com.llamatik.app.feature.agent.tools
 
 import com.llamatik.app.feature.agent.AgentTool
+import com.llamatik.core.provenance.GeneratedContentExporter
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -25,8 +26,9 @@ val systemInteractionSchema: JsonObject = buildJsonObject {
 internal fun systemInteractionExtractAction(input: JsonObject): String? =
     input["action"]?.jsonPrimitive?.content
 
+/** Text the agent copies or shares was written by a model: it leaves the app with a disclosure line. */
 internal fun systemInteractionExtractText(input: JsonObject): String? =
-    input["text"]?.jsonPrimitive?.content
+    input["text"]?.jsonPrimitive?.content?.let(GeneratedContentExporter::markTextForSharing)
 
 internal fun systemInteractionExtractUrl(input: JsonObject): String? =
     input["url"]?.jsonPrimitive?.content

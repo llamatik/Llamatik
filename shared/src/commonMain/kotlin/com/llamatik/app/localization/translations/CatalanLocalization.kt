@@ -292,6 +292,8 @@ internal object CatalanLocalization : Localization {
     override val aiGeneratedLabel = "Generat per IA"
     override val aiGeneratedInfoDescription = "Sobre el contingut generat per IA"
     override val aiGeneratedInfoText = "Les respostes les genera un model d'IA que s'executa al teu dispositiu o en un dispositiu Llamatik al qual decideixis connectar-te. Poden ser inexactes."
+    override val visibleAiLabelTitle = "Etiqueta visible d'IA"
+    override val visibleAiLabelDescription = "Afegeix una etiqueta «AI GENERATED» a les imatges i vídeos que desis."
     override val onboardingTransparencyNotice = "Llamatik executa models d'IA generativa. El contingut que generen està generat per IA i pot ser inexacte."
     override val saveImageToGallery = "Desa la imatge"
     override val imageSavedToGallery = "Imatge desada a la galeria."

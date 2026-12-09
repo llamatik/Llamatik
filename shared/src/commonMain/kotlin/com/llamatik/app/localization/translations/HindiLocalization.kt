@@ -291,6 +291,8 @@ internal object HindiLocalization : Localization {
     override val aiGeneratedLabel = "AI द्वारा बनाया गया"
     override val aiGeneratedInfoDescription = "AI-निर्मित सामग्री के बारे में"
     override val aiGeneratedInfoText = "उत्तर एक AI मॉडल द्वारा बनाए जाते हैं, जो आपके डिवाइस पर या आपके चुने हुए Llamatik डिवाइस पर चलता है। वे गलत हो सकते हैं।"
+    override val visibleAiLabelTitle = "दृश्य AI लेबल"
+    override val visibleAiLabelDescription = "सहेजे गए चित्रों और वीडियो पर “AI GENERATED” लेबल जोड़ें।"
     override val onboardingTransparencyNotice = "Llamatik जनरेटिव AI मॉडल चलाता है। इन मॉडलों द्वारा बनाई गई सामग्री AI-निर्मित है और गलत हो सकती है।"
     override val saveImageToGallery = "छवि सहेजें"
     override val imageSavedToGallery = "छवि गैलरी में सहेजी गई।"
