@@ -33,6 +33,10 @@ class AgentPlanner(
 
         // Determined on the first non-whitespace token: true = conversational, false = JSON plan
         var streamMode: Boolean? = null
+        // Conversational text already passed on, as an index into `accumulated`.
+        var emitted = 0
+        // A JSON plan appeared after some conversational text: stop showing anything from there on.
+        var planAfterText = false
 
         ChatRunner.stream(
             system = systemPrompt,
@@ -41,23 +45,31 @@ class AgentPlanner(
             maxTokens = 512,
             onDelta = { chunk ->
                 accumulated.append(chunk)
-                when (streamMode) {
-                    null -> {
-                        val trimmed = accumulated.toString().trimStart()
-                        if (trimmed.isNotEmpty()) {
-                            streamMode = !trimmed.startsWith("{")
-                            if (streamMode == true) {
-                                // Emit everything accumulated so far (leading whitespace stripped)
-                                onConversationalDelta(trimmed)
-                            }
-                        }
+                val text = accumulated.toString()
+                if (streamMode == null) {
+                    val trimmed = text.trimStart()
+                    if (trimmed.isNotEmpty()) {
+                        streamMode = !trimmed.startsWith("{")
+                        emitted = text.length - trimmed.length // skip leading whitespace
                     }
-                    true -> onConversationalDelta(chunk)
-                    false -> { /* JSON plan — don't stream raw tokens to UI */ }
+                }
+                // JSON plan (mode false): don't stream raw tokens to UI.
+                if (streamMode == true && !planAfterText) {
+                    val safe = PlanLeakGuard.safeEnd(text, emitted)
+                    if (safe.end > emitted) {
+                        onConversationalDelta(text.substring(emitted, safe.end))
+                        emitted = safe.end
+                    }
+                    planAfterText = safe.planDetected
                 }
             },
             onComplete = {
                 planResult = parsePlan(accumulated.toString())
+                // Text that was held back while it might have been a plan, but turned out to be conversation.
+                if (streamMode == true && !planAfterText && planResult is PlannerResult.ConversationalResponse) {
+                    val rest = accumulated.substring(emitted)
+                    if (rest.isNotEmpty()) onConversationalDelta(rest)
+                }
             },
             onError = { err ->
                 Logger.e("AgentPlanner inference error: $err")
@@ -70,8 +82,9 @@ class AgentPlanner(
 
     private fun parsePlan(raw: String): PlannerResult {
         // Only treat as a JSON plan if the response starts with '{'.
-        // Models sometimes output text before a JSON block; that's conversational output.
-        if (!raw.trimStart().startsWith("{")) return PlannerResult.ConversationalResponse(raw.trim())
+        // Models sometimes output text before a JSON block; that's conversational output, and the
+        // plan they appended must not reach the user.
+        if (!raw.trimStart().startsWith("{")) return PlannerResult.ConversationalResponse(PlanLeakGuard.stripEmbeddedPlan(raw))
 
         val jsonBlock = extractFirstJsonBlock(raw)
             ?: return PlannerResult.ConversationalResponse(raw.trim())
@@ -121,7 +134,7 @@ RULE 1 — EXECUTE: User wants to DO something (create reminder, add calendar ev
 
 RULE 2 — CLARIFY: User wants to DO something but a required parameter is missing (e.g. "set a reminder" with no title, or "create event" with no title) → ask ONE short question only. No JSON.
 
-RULE 3 — CONVERSE: User is chatting, asking a question, or the request does NOT involve a device action → reply with plain text.
+RULE 3 — CONVERSE: User is chatting, asking a question, or the request does NOT involve a device action → reply with plain text. Writing a story, poem, email, summary, translation or explanation is RULE 3: write it directly, never as a JSON plan.
 
 JSON plan format (RULE 1 only — no text outside the JSON):
 {
