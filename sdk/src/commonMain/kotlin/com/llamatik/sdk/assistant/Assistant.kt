@@ -69,6 +69,12 @@ class Assistant(
     private val _events = Channel<AssistantEvent>(Channel.BUFFERED)
     val events: Flow<AssistantEvent> = _events.receiveAsFlow()
 
+    /**
+     * Draw a visible "AI GENERATED" badge on images generated from now on. Off by default. Generated
+     * images are always PNGs carrying invisible AI-generated metadata, whatever this is set to.
+     */
+    @Volatile var visibleAiLabel: Boolean = false
+
     @Volatile private var activeRequestId: String? = null
     @Volatile private var activeSession: LlamaSession? = null
 
@@ -1327,7 +1333,17 @@ class Assistant(
         if (msgs.isEmpty()) return
         val last = msgs.last()
         if (last.author == ConversationMessage.Author.BOT) {
-            _conversation.update { it.dropLast(1) + last.copy(text = "", imagePng = null, imageFileName = fileName, imageRgba = rgbaBytes, imageWidth = width, imageHeight = height) }
+            // Store a PNG that already carries AI-generated metadata, not raw pixels.
+            val encoded = encodeGeneratedImage(
+                rgbaBytes, width, height,
+                modelName = _state.value.selectedStableDiffusionModelName,
+                visibleLabel = visibleAiLabel,
+            )
+            if (!encoded.provenanceApplied) {
+                // Log the error type only: never prompts or pixel data.
+                Logger.w { "Image provenance not applied (${encoded.provenanceError?.let { it::class.simpleName }})" }
+            }
+            _conversation.update { it.dropLast(1) + last.copy(text = "", imagePng = encoded.bytes, imageFileName = fileName, imageRgba = null, imageWidth = width, imageHeight = height) }
         }
     }
 

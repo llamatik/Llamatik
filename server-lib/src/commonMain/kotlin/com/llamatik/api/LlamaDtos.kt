@@ -148,6 +148,11 @@ data class Txt2ImgRequest(
     val steps: Int = 20,
     val cfgScale: Float = 7.0f,
     val seed: Long = -1L,
+    /**
+     * Output format: `"png"` (default), a PNG carrying AI-generated provenance metadata (XMP), or
+     * `"rgba"`, raw pixels with no metadata (opt out when you mark the image yourself).
+     */
+    val format: String = "png",
 )
 
 @Serializable
@@ -163,10 +168,25 @@ data class Img2ImgRequest(
     val cfgScale: Float = 7.0f,
     val strength: Float = 0.75f,
     val seed: Long = -1L,
+    /**
+     * Output format: `"png"` (default), a PNG carrying AI-generated provenance metadata (XMP), or
+     * `"rgba"`, raw pixels with no metadata (opt out when you mark the image yourself).
+     */
+    val format: String = "png",
 )
 
+/**
+ * Response for txt2img / img2img. [imageBase64] holds a PNG file when [format] is `"png"`, or raw
+ * RGBA pixels when it is `"rgba"`. For PNG, [provenanceApplied] reports whether the AI-generated
+ * metadata was embedded (the image is returned either way).
+ */
 @Serializable
-data class ImageResponse(val imageBase64: String)
+data class ImageResponse(
+    val imageBase64: String,
+    val format: String = "png",
+    val mimeType: String? = null,
+    val provenanceApplied: Boolean? = null,
+)
 
 /** Response for [POST /v1/stablediffusion/txt2video].
  *

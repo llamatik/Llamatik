@@ -1,5 +1,7 @@
 package com.llamatik.routes
 
+import com.llamatik.core.provenance.ContentMimeType
+import com.llamatik.core.provenance.ContentProvenanceReader
 import com.llamatik.fakes.FakeStableDiffusionService
 import com.llamatik.withTestApp
 import io.ktor.client.request.get
@@ -75,7 +77,7 @@ class StableDiffusionRoutesTest {
     fun `txt2img returns base64 image`() = withTestApp {
         val response = client.post("/v1/stablediffusion/txt2img") {
             contentType(ContentType.Application.Json)
-            setBody("""{"prompt":"a sunset"}""")
+            setBody("""{"prompt":"a sunset","format":"rgba"}""")
         }
         assertEquals(HttpStatusCode.OK, response.status)
         val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
@@ -275,5 +277,75 @@ class StableDiffusionRoutesTest {
             setBody("""{"prompt":"x"}""")
         }
         assertEquals(HttpStatusCode.InternalServerError, response.status)
+    }
+
+    // ── provenance (format = png) ───────────────────────────────────────────
+
+    @Test
+    fun `txt2img default format is png carrying AI-generated metadata`() = withTestApp {
+        val response = client.post("/v1/stablediffusion/txt2img") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"prompt":"a sunset"}""")
+        }
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        assertEquals("png", body["format"]?.jsonPrimitive?.content)
+        val png = Base64.getDecoder().decode(body["imageBase64"]!!.jsonPrimitive.content)
+        assertTrue(ContentProvenanceReader.isAiGenerated(png, ContentMimeType.PNG))
+    }
+
+    @Test
+    fun `txt2img rgba format opts out and returns raw pixels`() = withTestApp {
+        val response = client.post("/v1/stablediffusion/txt2img") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"prompt":"a sunset","format":"rgba"}""")
+        }
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        assertEquals("rgba", body["format"]?.jsonPrimitive?.content)
+    }
+
+    @Test
+    fun `txt2img png format returns PNG carrying AI-generated metadata`() = withTestApp {
+        val response = client.post("/v1/stablediffusion/txt2img") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"prompt":"a sunset","format":"png"}""")
+        }
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        assertEquals("png", body["format"]?.jsonPrimitive?.content)
+        assertEquals("image/png", body["mimeType"]?.jsonPrimitive?.content)
+        assertEquals("true", body["provenanceApplied"]?.jsonPrimitive?.content)
+        val png = Base64.getDecoder().decode(body["imageBase64"]!!.jsonPrimitive.content)
+        assertTrue(ContentProvenanceReader.isAiGenerated(png, ContentMimeType.PNG))
+    }
+
+    @Test
+    fun `txt2img rejects unknown format`() = withTestApp {
+        val response = client.post("/v1/stablediffusion/txt2img") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"prompt":"x","format":"jpeg"}""")
+        }
+        assertEquals(HttpStatusCode.BadRequest, response.status)
+    }
+
+    @Test
+    fun `txt2img png returns 500 when output does not match requested size`() = withTestApp {
+        val response = client.post("/v1/stablediffusion/txt2img") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"prompt":"x","width":1024,"height":1024}""")
+        }
+        assertEquals(HttpStatusCode.InternalServerError, response.status)
+    }
+
+    @Test
+    fun `img2img png format returns PNG carrying AI-generated metadata`() = withTestApp {
+        val init = Base64.getEncoder().encodeToString(ByteArray(4 * 4 * 4))
+        val response = client.post("/v1/stablediffusion/img2img") {
+            contentType(ContentType.Application.Json)
+            setBody("""{"initImageBase64":"$init","initImageW":4,"initImageH":4,"prompt":"x","format":"png"}""")
+        }
+        assertEquals(HttpStatusCode.OK, response.status)
+        val body = Json.parseToJsonElement(response.bodyAsText()).jsonObject
+        val png = Base64.getDecoder().decode(body["imageBase64"]!!.jsonPrimitive.content)
+        assertTrue(ContentProvenanceReader.isAiGenerated(png, ContentMimeType.PNG))
     }
 }

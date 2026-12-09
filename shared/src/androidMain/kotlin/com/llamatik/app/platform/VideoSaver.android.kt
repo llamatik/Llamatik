@@ -10,6 +10,9 @@ import android.media.MediaMuxer
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.llamatik.core.provenance.ContentMimeType
+import com.llamatik.core.provenance.GeneratedContentExporter
+import com.llamatik.core.provenance.GeneratedContentProvenance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -20,7 +23,8 @@ actual object VideoSaver {
         frames: List<ByteArray>,
         width: Int,
         height: Int,
-        fps: Int
+        fps: Int,
+        provenance: GeneratedContentProvenance?
     ): Boolean {
         if (frames.isEmpty()) return false
         return withContext(Dispatchers.IO) {
@@ -28,6 +32,11 @@ actual object VideoSaver {
                 val ctx = AndroidContextHolder.appContext
                 val tmp = File(ctx.cacheDir, "llamatik_video_${System.currentTimeMillis()}.mp4")
                 encodeToMp4(tmp, frames, width, height, fps.coerceAtLeast(1))
+                if (provenance != null) {
+                    // Best effort: if embedding fails the video is still saved unchanged.
+                    val result = GeneratedContentExporter.apply(tmp.readBytes(), ContentMimeType.MP4, provenance)
+                    if (result.provenanceApplied) tmp.writeBytes(result.bytes)
+                }
                 val saved = insertIntoMediaStore(ctx, tmp)
                 tmp.delete()
                 saved
