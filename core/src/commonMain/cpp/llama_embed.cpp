@@ -64,7 +64,9 @@ static void dbg_printf(const char *fmt, ...) {
 
 static struct llama_model   *model          = nullptr; // embeddings model
 static struct llama_context *ctx            = nullptr;
-static int                   embedding_size = 0;
+// Serializes llama_embed_init, llama_embed and llama_embed_free. Re-init frees the previous model and
+// context, so an embed call running on another thread must not be inside llama_decode at that moment.
+static std::mutex            g_embed_mutex;
 
 static struct llama_model   *gen_model  = nullptr; // generation model
 static struct llama_context *gen_ctx    = nullptr;
@@ -577,7 +579,16 @@ extern "C" {
 
 // ===================== Embeddings =====================
 
+// Frees the current embeddings model and context, leaving the shared backend alive so a new model can
+// be installed straight afterwards.
+static void free_embed_keep_backend() {
+    if (ctx)   llama_free(ctx);
+    if (model) llama_model_free(model);
+    ctx = nullptr; model = nullptr;
+}
+
 bool llama_embed_init(const char *model_path) {
+    std::lock_guard<std::mutex> lk(g_embed_mutex);
     dbg_init();
     if (!g_backend_inited) {
         llama_backend_init();
@@ -586,18 +597,24 @@ bool llama_embed_init(const char *model_path) {
         }, nullptr);
         g_backend_inited = true;
     }
-    model = load_model_with_fallback(model_path);
-    if (!model) return false;
+    // Load into locals and free the previous model only once the new one is ready. Assigning straight
+    // to the globals leaked the previous model and context on every re-init, and a failed re-init
+    // also dropped a working model.
+    llama_model *new_model = load_model_with_fallback(model_path);
+    if (!new_model) return false;
 
     llama_context_params cp = llama_context_default_params();
     cp.embeddings      = true;
     cp.n_ctx           = 2048;
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    ctx = llama_init_from_model(model, cp);
-    if (!ctx) { llama_model_free(model); model = nullptr; return false; }
-    embedding_size = llama_model_n_embd(model);
-    LOGI("embed: dim=%d", embedding_size);
+    llama_context *new_ctx = llama_init_from_model(new_model, cp);
+    if (!new_ctx) { llama_model_free(new_model); return false; }
+
+    free_embed_keep_backend();
+    model = new_model;
+    ctx   = new_ctx;
+    LOGI("embed: dim=%d", llama_model_n_embd(model));
     return true;
 }
 
@@ -606,6 +623,7 @@ void llama_generate_cancel(void) {
 }
 
 float *llama_embed(const char *input) {
+    std::lock_guard<std::mutex> lk(g_embed_mutex);
     if (!ctx || !model || !input) return nullptr;
 
     std::vector<llama_token> tokens(1024);
@@ -646,9 +664,8 @@ int llama_embedding_size(void) { return model ? llama_model_n_embd(model) : 0; }
 void llama_free_embedding(float *p) { if (p) std::free(p); }
 
 void llama_embed_free(void) {
-    if (ctx)   llama_free(ctx);
-    if (model) llama_model_free(model);
-    ctx = nullptr; model = nullptr;
+    std::lock_guard<std::mutex> lk(g_embed_mutex);
+    free_embed_keep_backend();
     if (!gen_ctx && !gen_model && g_backend_inited) { llama_backend_free(); g_backend_inited = false; }
 }
 
