@@ -366,6 +366,7 @@ internal object RussianLocalization : Localization {
     override val shareDeviceEmbeddingModel = "Эмбеддинги"
     override val shareDeviceRequests = "Обработано запросов"
     override val shareDeviceActiveRequests = "Активных сейчас"
+    override val shareDeviceSpeed = "Скорость"
     override val shareDevicePendingTitle = "Разрешить это устройство?"
     override val shareDevicePendingMessage = "хочет использовать модели этого устройства."
     override val shareDeviceAllow = "Разрешить"

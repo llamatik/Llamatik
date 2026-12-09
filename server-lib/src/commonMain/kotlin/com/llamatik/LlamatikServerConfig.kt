@@ -1,7 +1,10 @@
 package com.llamatik
 
+import com.llamatik.core.platform.GenStream
+import io.ktor.util.AttributeKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.TimeSource
 
 const val API_VERSION = "/v1"
 
@@ -35,12 +38,23 @@ class LlamatikServerConfig(
     val metrics: ServerMetrics = ServerMetrics(),
 )
 
-/** Live request counters for a hosting UI. */
+/** Lets a route reach the serving host's [ServerMetrics] (set by the guard for every request). */
+internal val ServerMetricsKey = AttributeKey<ServerMetrics>("llamatik.server.metrics")
+
+/** Live request counters and generation speed for a hosting UI. */
 class ServerMetrics {
     private val _active = MutableStateFlow(0)
     private val _total = MutableStateFlow(0L)
+    private val _tokensPerSecond = MutableStateFlow(0f)
+    private val _lastTokensPerSecond = MutableStateFlow(0f)
     val activeRequests: StateFlow<Int> get() = _active
     val totalRequests: StateFlow<Long> get() = _total
+
+    /** Speed of the generation running right now, in tokens (stream chunks) per second; 0 when idle. */
+    val tokensPerSecond: StateFlow<Float> get() = _tokensPerSecond
+
+    /** Average speed of the most recent generation that produced output; 0 until one has. */
+    val lastTokensPerSecond: StateFlow<Float> get() = _lastTokensPerSecond
 
     internal fun started() {
         _active.value += 1
@@ -49,5 +63,61 @@ class ServerMetrics {
 
     internal fun finished() {
         _active.value -= 1
+    }
+
+    /**
+     * Wraps [target] so the chunks of one streamed generation feed the speed figures. Timing starts at
+     * the first chunk, so prompt processing does not count. The wrapper is used from the single
+     * thread that runs the generation.
+     */
+    internal fun track(target: GenStream): TrackedStream = TrackedStream(target)
+
+    internal inner class TrackedStream(private val target: GenStream) : GenStream {
+        private var firstChunk = TimeSource.Monotonic.markNow()
+        private var lastChunk = firstChunk
+        private var chunks = 0
+        private var smoothed = 0.0
+        private var ended = false
+
+        override fun onDelta(text: String) {
+            val now = TimeSource.Monotonic.markNow()
+            if (chunks == 0) {
+                firstChunk = now
+            } else {
+                val seconds = (now - lastChunk).inWholeNanoseconds / NANOS_PER_SECOND
+                if (seconds > 0) {
+                    val instant = 1.0 / seconds
+                    smoothed = if (smoothed == 0.0) instant else smoothed * (1 - SMOOTHING) + instant * SMOOTHING
+                    _tokensPerSecond.value = smoothed.toFloat()
+                }
+            }
+            lastChunk = now
+            chunks++
+            target.onDelta(text)
+        }
+
+        override fun onComplete() {
+            end()
+            target.onComplete()
+        }
+
+        override fun onError(message: String) {
+            end()
+            target.onError(message)
+        }
+
+        /** Idempotent: also called when the generation function returns without a terminal callback. */
+        fun end() {
+            if (ended) return
+            ended = true
+            _tokensPerSecond.value = 0f
+            val seconds = (lastChunk - firstChunk).inWholeNanoseconds / NANOS_PER_SECOND
+            if (chunks > 1 && seconds > 0) _lastTokensPerSecond.value = ((chunks - 1) / seconds).toFloat()
+        }
+    }
+
+    private companion object {
+        const val NANOS_PER_SECOND = 1_000_000_000.0
+        const val SMOOTHING = 0.2
     }
 }

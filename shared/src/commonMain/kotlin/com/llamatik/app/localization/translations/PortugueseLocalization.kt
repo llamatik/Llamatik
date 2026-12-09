@@ -362,6 +362,7 @@ internal object PortugueseLocalization : Localization {
     override val shareDeviceEmbeddingModel = "Embeddings"
     override val shareDeviceRequests = "Pedidos atendidos"
     override val shareDeviceActiveRequests = "Ativos agora"
+    override val shareDeviceSpeed = "Velocidade"
     override val shareDevicePendingTitle = "Permitir este dispositivo?"
     override val shareDevicePendingMessage = "quer usar os modelos deste dispositivo."
     override val shareDeviceAllow = "Permitir"

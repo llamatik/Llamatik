@@ -365,6 +365,7 @@ internal object JapaneseLocalization : Localization {
     override val shareDeviceEmbeddingModel = "埋め込み"
     override val shareDeviceRequests = "処理したリクエスト"
     override val shareDeviceActiveRequests = "現在アクティブ"
+    override val shareDeviceSpeed = "速度"
     override val shareDevicePendingTitle = "このデバイスを許可しますか？"
     override val shareDevicePendingMessage = "がこのデバイスのモデルを使用しようとしています。"
     override val shareDeviceAllow = "許可"

@@ -367,6 +367,7 @@ internal object ChineseLocalization : Localization {
     override val shareDeviceEmbeddingModel = "嵌入"
     override val shareDeviceRequests = "已处理的请求"
     override val shareDeviceActiveRequests = "当前活跃"
+    override val shareDeviceSpeed = "速度"
     override val shareDevicePendingTitle = "允许此设备？"
     override val shareDevicePendingMessage = "想要使用此设备的模型。"
     override val shareDeviceAllow = "允许"

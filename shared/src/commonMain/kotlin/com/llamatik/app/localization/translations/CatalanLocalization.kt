@@ -366,6 +366,7 @@ internal object CatalanLocalization : Localization {
     override val shareDeviceEmbeddingModel = "Embeddings"
     override val shareDeviceRequests = "Sol·licituds ateses"
     override val shareDeviceActiveRequests = "Actives ara"
+    override val shareDeviceSpeed = "Velocitat"
     override val shareDevicePendingTitle = "Permetre aquest dispositiu?"
     override val shareDevicePendingMessage = "vol fer servir els models d'aquest dispositiu."
     override val shareDeviceAllow = "Permet"

@@ -365,6 +365,7 @@ internal object PersianLocalization : Localization {
     override val shareDeviceEmbeddingModel = "امبدینگ‌ها"
     override val shareDeviceRequests = "درخواست‌های پاسخ‌داده‌شده"
     override val shareDeviceActiveRequests = "فعال در حال حاضر"
+    override val shareDeviceSpeed = "سرعت"
     override val shareDevicePendingTitle = "به این دستگاه اجازه داده شود؟"
     override val shareDevicePendingMessage = "می‌خواهد از مدل‌های این دستگاه استفاده کند."
     override val shareDeviceAllow = "اجازه"

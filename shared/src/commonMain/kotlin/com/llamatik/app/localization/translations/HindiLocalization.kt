@@ -365,6 +365,7 @@ internal object HindiLocalization : Localization {
     override val shareDeviceEmbeddingModel = "एम्बेडिंग"
     override val shareDeviceRequests = "संसाधित अनुरोध"
     override val shareDeviceActiveRequests = "अभी सक्रिय"
+    override val shareDeviceSpeed = "गति"
     override val shareDevicePendingTitle = "इस डिवाइस को अनुमति दें?"
     override val shareDevicePendingMessage = "इस डिवाइस के मॉडल इस्तेमाल करना चाहता है।"
     override val shareDeviceAllow = "अनुमति दें"

@@ -360,6 +360,7 @@ interface Localization {
     val shareDeviceEmbeddingModel: String get() = "Embeddings"
     val shareDeviceRequests: String get() = "Requests served"
     val shareDeviceActiveRequests: String get() = "Active now"
+    val shareDeviceSpeed: String get() = "Speed"
     val shareDevicePendingTitle: String get() = "Allow this device?"
     val shareDevicePendingMessage: String get() = "wants to use this device's models."
     val shareDeviceAllow: String get() = "Allow"

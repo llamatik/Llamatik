@@ -368,6 +368,7 @@ Deine Prioritäten:
     override val shareDeviceEmbeddingModel = "Embeddings"
     override val shareDeviceRequests = "Bearbeitete Anfragen"
     override val shareDeviceActiveRequests = "Gerade aktiv"
+    override val shareDeviceSpeed = "Geschwindigkeit"
     override val shareDevicePendingTitle = "Dieses Gerät zulassen?"
     override val shareDevicePendingMessage = "möchte die Modelle dieses Geräts nutzen."
     override val shareDeviceAllow = "Zulassen"
