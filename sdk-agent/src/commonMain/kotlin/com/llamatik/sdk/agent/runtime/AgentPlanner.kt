@@ -80,11 +80,14 @@ class AgentPlanner(
         return planResult ?: PlannerResult.Failure("No plan generated")
     }
 
-    private fun parsePlan(raw: String): PlannerResult {
-        // Only treat as a JSON plan if the response starts with '{'.
-        // Models sometimes output text before a JSON block; that's conversational output, and the
-        // plan they appended must not reach the user.
-        if (!raw.trimStart().startsWith("{")) return PlannerResult.ConversationalResponse(PlanLeakGuard.stripEmbeddedPlan(raw))
+    internal fun parsePlan(raw: String): PlannerResult {
+        // A reply is a plan when it starts with '{', or when the plan is all there is: models often wrap
+        // it in a ```json fence, which the prompt forbids but which is still an unambiguous plan.
+        // A plan after other prose is conversation (the model chatted and hallucinated a plan), and the
+        // plan must not reach the user.
+        val prose = PlanLeakGuard.stripEmbeddedPlan(raw)
+        val planOnly = raw.trimStart().startsWith("{") || (prose.isBlank() && raw.contains('{'))
+        if (!planOnly) return PlannerResult.ConversationalResponse(prose)
 
         val jsonBlock = extractFirstJsonBlock(raw)
             ?: return PlannerResult.ConversationalResponse(raw.trim())
