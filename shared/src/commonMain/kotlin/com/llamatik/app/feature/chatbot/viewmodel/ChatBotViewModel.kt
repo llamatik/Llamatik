@@ -107,6 +107,9 @@ Be clear, honest, and concise. Always reply in the same language the user is wri
 """
 
 private const val PDF_RAG_STORE_PATH = "rag/pdf_rag_store.json"
+
+/** Ends a server stream the user stopped; handled like any other interruption of a cancelled request. */
+private class StreamStoppedException : Exception("Stopped by the user")
 enum class GenerationMode { TEXT, IMAGE, IMAGE_TO_IMAGE, VISION, VIDEO }
 const val COSINE_THRESHOLD = 0.15
 
@@ -2525,7 +2528,9 @@ class ChatBotViewModel(
                                     contextBlock = contextBlock,
                                     userPrompt = input,
                                 ).collect { chunk ->
-                                    if (activeRequestId != requestId) return@collect
+                                    // Stopped by the user: end the collection, which cancels the
+                                    // stream on the server instead of letting it generate to the end.
+                                    if (activeRequestId != requestId) throw StreamStoppedException()
                                     if (resetOnNextChunk) {
                                         acc.clear()
                                         resetOnNextChunk = false
