@@ -9,6 +9,7 @@ import com.llamatik.app.feature.agent.ChatAgentCoordinator
 import com.llamatik.app.feature.agent.ToolCallParser
 import com.llamatik.app.feature.chatbot.download.DownloadEvent
 import com.llamatik.app.feature.chatbot.download.ModelDownloadOrchestrator
+import com.llamatik.app.feature.chatbot.model.DefaultGenerateModel
 import com.llamatik.app.feature.chatbot.model.GenerateSettings
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelCategory
@@ -704,10 +705,10 @@ class ChatBotViewModel(
         }
         if (hasLocal) return
 
-        val defaultModel = models.firstOrNull {
-            it.name.contains("gemma 3", ignoreCase = true) ||
-                    it.name.contains("gemma3", ignoreCase = true)
-        } ?: models.first()
+        // A model that can run the agent: smaller on phones, larger on desktop and the web.
+        val defaultModel = models.firstOrNull { it.name == DefaultGenerateModel.nameFor(PlatformInfo.isMobile) }
+            ?: models.firstOrNull { it.name.contains("gemma 3", ignoreCase = true) || it.name.contains("gemma3", ignoreCase = true) }
+            ?: models.first()
 
         val url = defaultModel.url
         Logger.d("LlamaVM - initial setup: downloading default generate model ${defaultModel.name}")

@@ -1,6 +1,8 @@
 package com.llamatik.app.feature.chatbot.repositories
 
 import co.touchlab.kermit.Logger
+import com.llamatik.app.feature.chatbot.model.AgentSupport
+import com.llamatik.app.feature.chatbot.model.DefaultGenerateModel
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelCategory
 import com.llamatik.app.feature.chatbot.model.ModelSource
@@ -167,7 +169,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 806,
                 url = "https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf?download=true",
                 template = Gemma3,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Basic,
             ),
             LlamaModel(
                 name = "Gemma 3 270M Instruct Q8_0",
@@ -175,7 +178,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 292,
                 url = "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF/resolve/main/gemma-3-270m-it-Q8_0.gguf?download=true",
                 template = Gemma3,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "Qwen 3 1.7B Q8",
@@ -183,7 +187,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 1830,
                 url = "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf?download=true",
                 template = QwenChat,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "SmolVLM 256M Instruct",
@@ -191,7 +196,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 175,
                 url = "https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/resolve/main/SmolVLM-256M-Instruct-Q8_0.gguf?download=true",
                 template = Plain,
-                systemPrompt = localization.smolVLM256SystemPrompt.trimIndent()
+                systemPrompt = localization.smolVLM256SystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "SmolVLM 500M Instruct",
@@ -199,7 +205,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 437,
                 url = "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/main/SmolVLM-500M-Instruct-Q8_0.gguf?download=true",
                 template = Plain,
-                systemPrompt = localization.smolVLM500SystemPrompt.trimIndent()
+                systemPrompt = localization.smolVLM500SystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "Qwen 2.5 1.5B Instruct Q2 K",
@@ -207,7 +214,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 753,
                 url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q2_k.gguf?download=true",
                 template = QwenChat,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "Phi-1_5 Q2 K",
@@ -215,7 +223,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 613,
                 url = "https://huggingface.co/TKDKid1000/phi-1_5-GGUF/resolve/main/phi-1_5-Q2_K.gguf?download=true",
                 template = Plain,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "Llama 3.2 1B Instruct Q2 K",
@@ -223,7 +232,37 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 581,
                 url = "https://huggingface.co/unsloth/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q2_K.gguf?download=true",
                 template = Llama3Instruct,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
+            ),
+            // Qwen 2.5 Instruct: answers directly (no reasoning block) and was trained for tool calling and
+            // JSON output. Q4 or better; the Q2 entry above is too compressed to keep a strict format.
+            LlamaModel(
+                name = DefaultGenerateModel.DESKTOP_AND_WEB,
+                multilingual = true,
+                sizeMb = 2105,
+                url = "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+            ),
+            LlamaModel(
+                name = "Qwen 2.5 1.5B Instruct Q8_0",
+                multilingual = true,
+                sizeMb = 1895,
+                url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q8_0.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Basic,
+            ),
+            LlamaModel(
+                name = DefaultGenerateModel.MOBILE,
+                multilingual = true,
+                sizeMb = 1117,
+                url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Basic,
             ),
         )
     }

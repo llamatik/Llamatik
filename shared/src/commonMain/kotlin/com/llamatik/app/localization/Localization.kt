@@ -362,6 +362,11 @@ interface Localization {
     val shareDeviceActiveRequests: String get() = "Active now"
     val shareDeviceSpeed: String get() = "Speed"
 
+    // Agent suitability chips in the model list.
+    val modelAgentRecommended: String get() = "Agent: recommended"
+    val modelAgentBasic: String get() = "Agent: basic"
+    val modelAgentNotSuitable: String get() = "Not for agent"
+
     // Agent web search (opt-in). English defaults; translations override.
     val webSearchTitle: String get() = "Web search"
     val webSearchDescription: String get() = "Lets the assistant search the internet and read web pages. Search text is sent to the search engine."
