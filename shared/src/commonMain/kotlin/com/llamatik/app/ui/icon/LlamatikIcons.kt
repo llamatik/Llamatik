@@ -11,6 +11,7 @@ import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.automirrored.rounded.TextSnippet
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.AddComment
+import androidx.compose.material.icons.outlined.Analytics
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Assistant
@@ -82,6 +83,7 @@ object LlamatikIcons {
     val PersonPin = Icons.Rounded.PersonPin
     val Settings = Icons.Rounded.Settings
     val Info = Icons.Outlined.Info
+    val Analytics = Icons.Outlined.Analytics
     val Home = Icons.Rounded.Home
     val Inbox = Icons.Rounded.Email
     val Favorite = Icons.Rounded.Favorite

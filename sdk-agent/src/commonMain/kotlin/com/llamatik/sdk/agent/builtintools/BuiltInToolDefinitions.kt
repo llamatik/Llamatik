@@ -122,6 +122,19 @@ class OpenUrlTool(
     override val requiredPermissions = setOf(KnownPermissions.OPEN_URL)
 }
 
+/**
+ * Text the agent shares with other people was written by a model, so prose carries an
+ * "AI generated" disclosure line. Code, commands, JSON and bare URLs are left unchanged. The
+ * clipboard tool copies verbatim: it is used for commands and snippets that must paste intact.
+ */
+private fun withAiDisclosure(
+    executor: suspend (ActionContext) -> ActionResult,
+): suspend (ActionContext) -> ActionResult = { ctx ->
+    val text = ctx.arguments["text"]
+    if (text == null) executor(ctx)
+    else executor(ctx.copy(arguments = ctx.arguments + ("text" to com.llamatik.core.provenance.TextProvenance.forSharing(text))))
+}
+
 class ClipboardTool(
     actionExecutor: suspend (ActionContext) -> ActionResult,
     supportedCheck: () -> Boolean = { true },
@@ -145,7 +158,7 @@ class ClipboardTool(
 class ShareTool(
     actionExecutor: suspend (ActionContext) -> ActionResult,
     supportedCheck: () -> Boolean = { true },
-) : DelegatingToolDefinition(actionExecutor, supportedCheck) {
+) : DelegatingToolDefinition(withAiDisclosure(actionExecutor), supportedCheck) {
     override val id = "share.content"
     override val displayName = "Share"
     override val description = "Shares text or a URL using the system share sheet."

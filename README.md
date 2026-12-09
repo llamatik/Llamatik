@@ -189,6 +189,7 @@ Designed for **privacy-first**, **offline-capable**, and **cross-platform** AI a
 - ⚠️ If you choose to connect the app to a Llamatik Server, your prompts are sent to that server. Connections are currently **unencrypted (plain HTTP)** and not 100% secure — avoid sending sensitive data over untrusted networks. Encrypted connections are planned.
 - ✅ Optional remote inference via the built-in HTTP client for hybrid deployments
 - ✅ **Share this device** — serve your loaded models to other Llamatik devices on your network, with per-device approval (Android, Desktop, iOS)
+- 🏷️ Generated images and videos saved by the app carry machine-readable AI-generated metadata (XMP, not C2PA, not tamper-evident). See [PROVENANCE.md](PROVENANCE.md).
 
 ### 🧩 Kotlin Multiplatform
 - ✅ Shared API across **Android, iOS, Desktop (JVM), and WASM**

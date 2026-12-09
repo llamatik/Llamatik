@@ -139,6 +139,9 @@ kotlin {
         jvmMain.dependencies {
             implementation(compose.desktop.common)
             implementation("org.apache.pdfbox:pdfbox:2.0.30")
+            // Pure-Java H.264/MP4 encoder so Desktop can save generated video (~1.5 MB, desktop only).
+            implementation("org.jcodec:jcodec:0.2.5")
+            implementation("org.jcodec:jcodec-javase:0.2.5")
             implementation(libs.ktor.client.java)
         }
 

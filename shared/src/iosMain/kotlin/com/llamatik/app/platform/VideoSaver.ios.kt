@@ -2,6 +2,9 @@
 
 package com.llamatik.app.platform
 
+import com.llamatik.core.provenance.ContentMimeType
+import com.llamatik.core.provenance.GeneratedContentExporter
+import com.llamatik.core.provenance.GeneratedContentProvenance
 import kotlinx.cinterop.ObjCObjectVar
 import kotlinx.cinterop.addressOf
 import kotlinx.cinterop.alloc
@@ -29,13 +32,17 @@ import platform.CoreVideo.CVPixelBufferCreateWithBytes
 import platform.CoreVideo.CVPixelBufferRelease
 import platform.CoreVideo.kCVPixelFormatType_32BGRA
 import platform.CoreVideo.kCVReturnSuccess
+import platform.Foundation.NSData
 import platform.Foundation.NSDate
 import platform.Foundation.NSError
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSNumber
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSURL
+import platform.Foundation.dataWithBytes
+import platform.Foundation.dataWithContentsOfURL
 import platform.Foundation.timeIntervalSince1970
+import platform.Foundation.writeToURL
 import platform.Photos.PHAssetChangeRequest
 import platform.Photos.PHAuthorizationStatusAuthorized
 import platform.Photos.PHPhotoLibrary
@@ -48,7 +55,8 @@ actual object VideoSaver {
         frames: List<ByteArray>,
         width: Int,
         height: Int,
-        fps: Int
+        fps: Int,
+        provenance: GeneratedContentProvenance?
     ): Boolean {
         if (frames.isEmpty()) return false
         return withContext(Dispatchers.Default) {
@@ -61,10 +69,26 @@ actual object VideoSaver {
                 val encoded = encodeFramesToMp4(tmpUrl, frames, width, height, fps.coerceAtLeast(1))
                 if (!encoded) return@withContext false
 
+                if (provenance != null) addProvenance(tmpUrl, provenance)
+
                 saveToPhotosLibrary(tmpUrl)
             } catch (_: Throwable) {
                 false
             }
+        }
+    }
+
+    /** Best effort: on any failure the video is left unchanged and still saved. */
+    private fun addProvenance(url: NSURL, provenance: GeneratedContentProvenance) {
+        try {
+            val data = NSData.dataWithContentsOfURL(url) ?: return
+            val bytes = ByteArray(data.length.toInt())
+            if (bytes.isNotEmpty()) bytes.usePinned { platform.posix.memcpy(it.addressOf(0), data.bytes, data.length) }
+            val result = GeneratedContentExporter.apply(bytes, ContentMimeType.MP4, provenance)
+            if (!result.provenanceApplied) return
+            val out = result.bytes.usePinned { NSData.dataWithBytes(it.addressOf(0), result.bytes.size.toULong()) }
+            out.writeToURL(url, atomically = true)
+        } catch (_: Throwable) {
         }
     }
 
