@@ -161,9 +161,8 @@ private fun SwitchCard(state: ShareDeviceState, loc: Localization, viewModel: Sh
                     Text("${loc.shareDeviceRequests}: ${state.totalRequests} · ${loc.shareDeviceActiveRequests}: ${state.activeRequests}", style = Typography.get().bodySmall)
                     // Live speed while generating for others; otherwise the last generation's average.
                     val speed = if (state.tokensPerSecond > 0f) state.tokensPerSecond else state.lastTokensPerSecond
-                    if (speed > 0f) {
-                        Text("${loc.shareDeviceSpeed}: ${formatTokensPerSecond(speed)} tok/s", style = Typography.get().bodySmall)
-                    }
+                    val speedText = if (speed > 0f) "${formatTokensPerSecond(speed)} tok/s" else "–"
+                    Text("${loc.shareDeviceSpeed}: $speedText", style = Typography.get().bodySmall)
                 }
                 EmbeddedServerState.Starting -> Text(loc.shareDeviceStarting)
                 is EmbeddedServerState.Error ->

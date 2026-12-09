@@ -41,4 +41,22 @@ class ServerMetricsThroughputTest {
         assertEquals(0f, metrics.lastTokensPerSecond.value)
         assertEquals(0f, metrics.tokensPerSecond.value)
     }
+
+    @Test
+    fun `a bridge that returns before finishing keeps being measured`() {
+        val metrics = ServerMetrics()
+        val stream = metrics.track(sink)
+        stream.onDelta("a")
+        stream.end() // the generation function returned, but the generation is still running
+
+        repeat(4) {
+            Thread.sleep(20)
+            stream.onDelta("t")
+        }
+        assertTrue(metrics.tokensPerSecond.value > 0f, "live speed after an early return")
+
+        stream.onComplete()
+        assertEquals(0f, metrics.tokensPerSecond.value)
+        assertTrue(metrics.lastTokensPerSecond.value > 0f)
+    }
 }

@@ -77,7 +77,6 @@ class ServerMetrics {
         private var lastChunk = firstChunk
         private var chunks = 0
         private var smoothed = 0.0
-        private var ended = false
 
         override fun onDelta(text: String) {
             val now = TimeSource.Monotonic.markNow()
@@ -106,13 +105,17 @@ class ServerMetrics {
             target.onError(message)
         }
 
-        /** Idempotent: also called when the generation function returns without a terminal callback. */
+        /**
+         * Finishes the measurement. Safe to call more than once and from both the terminal callback and
+         * the generation function returning: a bridge that returns before it finishes simply starts a
+         * new measurement with its next chunk.
+         */
         fun end() {
-            if (ended) return
-            ended = true
             _tokensPerSecond.value = 0f
             val seconds = (lastChunk - firstChunk).inWholeNanoseconds / NANOS_PER_SECOND
             if (chunks > 1 && seconds > 0) _lastTokensPerSecond.value = ((chunks - 1) / seconds).toFloat()
+            chunks = 0
+            smoothed = 0.0
         }
     }
 
