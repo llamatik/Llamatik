@@ -36,11 +36,12 @@ fun shouldShowAiGeneratedIndicator(message: ChatUiModel.Message): Boolean =
     !message.isFromMe && (message.text.isNotBlank() || message.hasImage || message.hasVideo)
 
 /**
- * Text placed on the clipboard when the user copies a message. Assistant text gets a disclosure
- * line so the AI origin travels with it; the user's own text is copied unchanged.
+ * Text placed on the clipboard when the user copies a message. Assistant prose gets a disclosure
+ * line so the AI origin travels with it. Code, commands, JSON and short values are copied as they
+ * are, so they still paste intact; the user's own text is never changed.
  */
 fun textForCopy(message: ChatUiModel.Message, label: String): String =
-    if (message.isFromMe) message.text else GeneratedContentExporter.markText(message.text, label)
+    if (message.isFromMe) message.text else GeneratedContentExporter.markTextForSharing(message.text, label)
 
 /**
  * Small, subtle "AI generated" label. Tapping it explains where responses come from. It says
@@ -77,7 +78,9 @@ fun AiGeneratedIndicator(localization: Localization, modifier: Modifier = Modifi
         AlertDialog(
             onDismissRequest = { showInfo = false },
             title = { Text(localization.aiGeneratedLabel) },
-            text = { Text(localization.aiGeneratedInfoText) },
+            text = {
+                Text(localization.aiGeneratedInfoText + "\n\n" + localization.aiGeneratedFilesInfoText)
+            },
             confirmButton = {
                 TextButton(onClick = { showInfo = false }) { Text(localization.gotIt) }
             },

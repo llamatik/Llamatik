@@ -292,6 +292,7 @@ internal object RussianLocalization : Localization {
     override val aiGeneratedLabel = "Создано ИИ"
     override val aiGeneratedInfoDescription = "О контенте, созданном ИИ"
     override val aiGeneratedInfoText = "Ответы создаёт модель ИИ, работающая на вашем устройстве или на устройстве Llamatik, к которому вы решили подключиться. Они могут быть неточными."
+    override val aiGeneratedFilesInfoText = "Сохранённые изображения и видео содержат метаданные о создании с помощью ИИ (название модели и время, но не ваш запрос)."
     override val visibleAiLabelTitle = "Видимая метка ИИ"
     override val visibleAiLabelDescription = "Добавляет метку «AI GENERATED» на сохраняемые изображения и видео."
     override val onboardingTransparencyNotice = "Llamatik запускает генеративные модели ИИ. Созданный ими контент генерируется ИИ и может быть неточным."

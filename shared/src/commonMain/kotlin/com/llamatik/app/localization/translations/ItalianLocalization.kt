@@ -292,6 +292,7 @@ Le tue priorità:
     override val aiGeneratedLabel = "Generato dall'IA"
     override val aiGeneratedInfoDescription = "Informazioni sui contenuti generati dall'IA"
     override val aiGeneratedInfoText = "Le risposte sono generate da un modello di IA eseguito sul tuo dispositivo o su un dispositivo Llamatik a cui scegli di connetterti. Possono essere inesatte."
+    override val aiGeneratedFilesInfoText = "Le immagini e i video salvati includono metadati di contenuto generato dall'IA (nome del modello e ora, mai il tuo prompt)."
     override val visibleAiLabelTitle = "Etichetta IA visibile"
     override val visibleAiLabelDescription = "Aggiunge un'etichetta «AI GENERATED» alle immagini e ai video che salvi."
     override val onboardingTransparencyNotice = "Llamatik esegue modelli di IA generativa. I contenuti che generano sono creati dall'IA e possono essere inesatti."

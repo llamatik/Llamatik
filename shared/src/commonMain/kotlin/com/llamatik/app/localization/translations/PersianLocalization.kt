@@ -291,6 +291,7 @@ internal object PersianLocalization : Localization {
     override val aiGeneratedLabel = "تولیدشده توسط هوش مصنوعی"
     override val aiGeneratedInfoDescription = "درباره محتوای تولیدشده توسط هوش مصنوعی"
     override val aiGeneratedInfoText = "پاسخ‌ها توسط یک مدل هوش مصنوعی تولید می‌شوند که روی دستگاه شما یا روی دستگاه Llamatik انتخابی شما اجرا می‌شود. ممکن است نادرست باشند."
+    override val aiGeneratedFilesInfoText = "تصاویر و ویدیوهای ذخیره‌شده شامل فراداده محتوای تولیدشده با هوش مصنوعی هستند (نام مدل و زمان، هرگز درخواست شما)."
     override val visibleAiLabelTitle = "برچسب قابل مشاهده هوش مصنوعی"
     override val visibleAiLabelDescription = "یک برچسب «AI GENERATED» به تصاویر و ویدیوهای ذخیره‌شده اضافه می‌کند."
     override val onboardingTransparencyNotice = "Llamatik مدل‌های هوش مصنوعی مولد را اجرا می‌کند. محتوای تولیدشده توسط این مدل‌ها تولید هوش مصنوعی است و ممکن است نادرست باشد."

@@ -8,7 +8,9 @@ Llamatik produces AI-generated text, images and video. This document describes h
 |---|---|
 | Chat (assistant text, images, video) | Assistant messages show a small **AI generated** label with an info dialog. User messages never show it. |
 | Onboarding | The "Run models on your device" page states that generated content is AI-generated and may be inaccurate. |
-| Copied text | **Copy** on an assistant message appends a disclosure line (`— AI generated`, localized). Plain text cannot carry XMP, so the marker is visible and easy to delete. User messages are copied unchanged. Text that the agent copies or shares through its clipboard and share tools gets the same line (a bare URL is left as is). |
+| Copied text | **Copy** on an assistant message appends a disclosure line (`— AI generated`, localized) to prose. Plain text cannot carry XMP, so the marker is visible and easy to delete. Code, commands, JSON/XML, bare URLs and short one-line values are copied unchanged so they paste intact (a heuristic: `TextProvenance.looksLikeMachineText`). User messages are never changed. |
+| Agent clipboard and share | The agent's `clipboard.copy` copies **verbatim** (it is used for commands and snippets). `share.content` and the share action mark prose the same way as Copy. |
+| Info dialog | Tapping the **AI generated** label explains that responses are AI-generated and that saved images and videos include AI-generated metadata (model name and time, never the prompt). |
 | Saved images | The **Save image** action writes a PNG with embedded provenance metadata to the gallery (Android, iOS) or `~/Pictures/Llamatik` (Desktop). Web: not supported. |
 | Saved videos | Saved MP4 files carry the same provenance on Android, iOS and Desktop (`~/Movies/Llamatik`, H.264 via JCodec). On Web the video is recorded with the browser's MediaRecorder and downloaded: MP4 in Chrome/Safari (provenance embedded), WebM in Firefox (**no provenance**). |
 
@@ -24,7 +26,7 @@ Provenance is written locally, at the export boundary, as an XMP packet. It does
 - `ContentProvenanceWriter`: the interface for writers. `DefaultContentProvenanceWriter` is the built-in one. A signed C2PA writer can be added later as another implementation without changing callers.
 - `GeneratedContentExporter`: the library entry point (`encodePng`, `apply`).
 - `ContentProvenanceReader`: reads the metadata back.
-- `PngEncoder`: a dependency-free RGBA→PNG encoder. It uses stored (uncompressed) deflate blocks, so files are larger than typical PNGs.
+- `PngEncoder`: a dependency-free RGBA→PNG encoder. It filters rows and compresses them with a built-in DEFLATE (LZ77 + dynamic Huffman), so it behaves the same on every platform without a platform zlib. Compression is modest compared with zlib at its highest level, but far smaller than uncompressed.
 
 ### Guarantees and limits
 

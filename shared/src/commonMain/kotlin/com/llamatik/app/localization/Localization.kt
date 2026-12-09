@@ -263,6 +263,7 @@ interface Localization {
 
     // AI-generated content transparency — English defaults; translations override
     val aiGeneratedLabel: String get() = "AI generated"
+    val aiGeneratedFilesInfoText: String get() = "Saved images and videos include AI-generated metadata (model name and time, never your prompt)."
     val visibleAiLabelTitle: String get() = "Visible AI label"
     val visibleAiLabelDescription: String get() = "Add an \"AI GENERATED\" label to images and videos you save."
     val aiGeneratedInfoDescription: String get() = "About AI-generated content"

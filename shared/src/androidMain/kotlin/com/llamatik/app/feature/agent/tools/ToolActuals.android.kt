@@ -130,7 +130,7 @@ actual class SystemInteractionTool actual constructor() : AgentTool {
                     AgentToolResult.Success("Opened URL: $url")
                 }
                 "share" -> {
-                    val text = systemInteractionExtractText(input) ?: return AgentToolResult.Failure("Missing text")
+                    val text = systemInteractionExtractShareText(input) ?: return AgentToolResult.Failure("Missing text")
                     val intent = Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, text)

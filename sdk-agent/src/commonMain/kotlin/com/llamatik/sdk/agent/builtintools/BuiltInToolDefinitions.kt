@@ -123,8 +123,9 @@ class OpenUrlTool(
 }
 
 /**
- * Text the agent copies or shares was written by a model, so it carries an "AI generated"
- * disclosure line when it leaves the app. A bare URL is left unchanged.
+ * Text the agent shares with other people was written by a model, so prose carries an
+ * "AI generated" disclosure line. Code, commands, JSON and bare URLs are left unchanged. The
+ * clipboard tool copies verbatim: it is used for commands and snippets that must paste intact.
  */
 private fun withAiDisclosure(
     executor: suspend (ActionContext) -> ActionResult,
@@ -137,7 +138,7 @@ private fun withAiDisclosure(
 class ClipboardTool(
     actionExecutor: suspend (ActionContext) -> ActionResult,
     supportedCheck: () -> Boolean = { true },
-) : DelegatingToolDefinition(withAiDisclosure(actionExecutor), supportedCheck) {
+) : DelegatingToolDefinition(actionExecutor, supportedCheck) {
     override val id = "clipboard.copy"
     override val displayName = "Copy to Clipboard"
     override val description = "Copies text to the system clipboard."

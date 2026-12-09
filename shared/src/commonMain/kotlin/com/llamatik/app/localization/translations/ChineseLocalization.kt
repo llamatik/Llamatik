@@ -293,6 +293,7 @@ internal object ChineseLocalization : Localization {
     override val aiGeneratedLabel = "由 AI 生成"
     override val aiGeneratedInfoDescription = "关于 AI 生成的内容"
     override val aiGeneratedInfoText = "回复由 AI 模型生成，该模型运行在你的设备上，或运行在你选择连接的 Llamatik 设备上。回复可能不准确。"
+    override val aiGeneratedFilesInfoText = "保存的图片和视频包含 AI 生成内容的元数据（模型名称和时间，绝不包含您的提示词）。"
     override val visibleAiLabelTitle = "可见的 AI 标识"
     override val visibleAiLabelDescription = "在保存的图片和视频上添加“AI GENERATED”标识。"
     override val onboardingTransparencyNotice = "Llamatik 运行生成式 AI 模型。这些模型生成的内容由 AI 生成，可能不准确。"

@@ -1,33 +1,19 @@
 package com.llamatik.core.provenance
 
 /**
- * Dependency-free PNG encoder for raw RGBA8 pixels. Uses uncompressed (stored) deflate blocks so
- * it works identically on every Kotlin target; files are larger than a compressed PNG.
+ * Dependency-free PNG encoder for raw RGBA8 pixels. Rows are filtered and compressed with the
+ * built-in [Deflate], so it works identically on every Kotlin target without a platform zlib.
  */
 object PngEncoder {
     fun encodeRgba(rgba: ByteArray, width: Int, height: Int): ByteArray {
         require(width > 0 && height > 0) { "Invalid size" }
         require(rgba.size >= width.toLong() * height * 4) { "RGBA buffer too small" }
 
-        val stride = width * 4
-        val raw = ByteArray((stride + 1) * height)
-        for (y in 0 until height) {
-            // filter byte 0 (None) is already zero
-            rgba.copyInto(raw, y * (stride + 1) + 1, y * stride, (y + 1) * stride)
-        }
+        val raw = filterRows(rgba, width, height)
 
-        val z = ByteSink(raw.size + raw.size / 65535 * 5 + 64)
-        z.write(0x78); z.write(0x01)
-        var off = 0
-        do {
-            val n = minOf(65535, raw.size - off)
-            val last = off + n >= raw.size
-            z.write(if (last) 1 else 0)
-            z.write(n); z.write(n ushr 8)
-            z.write(n.inv()); z.write(n.inv() ushr 8)
-            z.write(raw, off, n)
-            off += n
-        } while (off < raw.size)
+        val z = ByteSink(raw.size / 2 + 64)
+        z.write(0x78); z.write(0x9C)
+        z.write(Deflate.compress(raw))
         z.writeInt32(adler32(raw))
 
         val out = ByteSink(z.size + 128)
@@ -40,6 +26,51 @@ object PngEncoder {
         PngProvenance.chunk(out, "IDAT", z.toByteArray())
         PngProvenance.chunk(out, "IEND", ByteArray(0))
         return out.toByteArray()
+    }
+
+    /**
+     * Applies a PNG filter to each row (None, Sub, Up or Paeth, whichever gives the smallest sum of
+     * absolute values) and prefixes the row with its filter type. Filtering makes smooth image
+     * regions far more compressible; it is lossless.
+     */
+    private fun filterRows(rgba: ByteArray, width: Int, height: Int): ByteArray {
+        val bpp = 4
+        val stride = width * bpp
+        val out = ByteArray((stride + 1) * height)
+        val candidates = Array(4) { ByteArray(stride) }
+        for (y in 0 until height) {
+            val row = y * stride
+            val up = row - stride
+            for (x in 0 until stride) {
+                val cur = rgba[row + x].toInt() and 0xFF
+                val a = if (x >= bpp) rgba[row + x - bpp].toInt() and 0xFF else 0
+                val b = if (y > 0) rgba[up + x].toInt() and 0xFF else 0
+                val c = if (y > 0 && x >= bpp) rgba[up + x - bpp].toInt() and 0xFF else 0
+                candidates[0][x] = cur.toByte()
+                candidates[1][x] = (cur - a).toByte()
+                candidates[2][x] = (cur - b).toByte()
+                candidates[3][x] = (cur - paeth(a, b, c)).toByte()
+            }
+            var best = 0
+            var bestCost = Long.MAX_VALUE
+            for (f in 0..3) {
+                var cost = 0L
+                for (v in candidates[f]) { val s = v.toInt(); cost += if (s < 0) -s else s }
+                if (cost < bestCost) { bestCost = cost; best = f }
+            }
+            val o = y * (stride + 1)
+            out[o] = (if (best == 3) 4 else best).toByte()  // PNG filter type: 0 None, 1 Sub, 2 Up, 4 Paeth
+            candidates[best].copyInto(out, o + 1)
+        }
+        return out
+    }
+
+    private fun paeth(a: Int, b: Int, c: Int): Int {
+        val p = a + b - c
+        val pa = if (p > a) p - a else a - p
+        val pb = if (p > b) p - b else b - p
+        val pc = if (p > c) p - c else c - p
+        return if (pa <= pb && pa <= pc) a else if (pb <= pc) b else c
     }
 
     private fun adler32(data: ByteArray): Int {

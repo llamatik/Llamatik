@@ -114,9 +114,31 @@ class ProvenanceTest {
     }
 
     @Test
-    fun sharingLeavesBareUrlsUntouched() {
-        assertEquals("https://llamatik.com/x", TextProvenance.forSharing("https://llamatik.com/x"))
-        assertEquals("See https://a.b\n\n— AI generated", TextProvenance.forSharing("See https://a.b"))
+    fun sharingMarksProse() {
+        val prose = "Here is a short summary of the article you asked about."
+        assertEquals("$prose\n\n— AI generated", TextProvenance.forSharing(prose))
+        assertEquals("See https://a.b for details.\n\n— AI generated", TextProvenance.forSharing("See https://a.b for details."))
+    }
+
+    @Test
+    fun sharingLeavesCodeCommandsDataAndUrlsUntouched() {
+        val untouched = listOf(
+            "https://llamatik.com/x",
+            "git commit -m \"fix\"",
+            "ls -la /tmp",
+            "{\"a\": 1, \"b\": [1, 2, 3]}",
+            "[1, 2, 3]",
+            "<note><to>Ann</to></note>",
+            "```kotlin\nfun main() {\n    println(1)\n}\n```",
+            "Paris",
+        )
+        for (t in untouched) assertEquals(t, TextProvenance.forSharing(t), "should be unchanged: $t")
+    }
+
+    @Test
+    fun mostlyProseWithASmallCodeBlockIsStillMarked() {
+        val reply = "Here is how you do it. First install the tool, then run the command below and check the output carefully.\n\n```\nrun\n```\n\nThat is all there is to it."
+        assertTrue(TextProvenance.forSharing(reply).endsWith("— AI generated"))
     }
 
     @Test

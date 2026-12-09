@@ -294,6 +294,7 @@ Deine Prioritäten:
     override val aiGeneratedLabel = "KI-generiert"
     override val aiGeneratedInfoDescription = "Über KI-generierte Inhalte"
     override val aiGeneratedInfoText = "Antworten werden von einem KI-Modell erzeugt, das auf deinem Gerät oder auf einem Llamatik-Gerät läuft, mit dem du dich verbindest. Sie können ungenau sein."
+    override val aiGeneratedFilesInfoText = "Gespeicherte Bilder und Videos enthalten KI-Metadaten (Modellname und Zeitpunkt, niemals Ihr Prompt)."
     override val visibleAiLabelTitle = "Sichtbares KI-Label"
     override val visibleAiLabelDescription = "Fügt gespeicherten Bildern und Videos ein „AI GENERATED“-Label hinzu."
     override val onboardingTransparencyNotice = "Llamatik führt generative KI-Modelle aus. Von ihnen erzeugte Inhalte sind KI-generiert und können ungenau sein."

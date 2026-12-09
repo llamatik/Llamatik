@@ -45,14 +45,22 @@ class AiGeneratedTransparencyTest {
     }
 
     @Test
-    fun copiedAssistantTextCarriesDisclosure() {
-        val copied = textForCopy(ChatUiModel.Message("Hello", bot), "AI generated")
-        assertEquals("Hello\n\n— AI generated", copied)
+    fun copiedAssistantProseCarriesDisclosure() {
+        val prose = "Here is a short summary of what you asked about."
+        assertEquals("$prose\n\n— AI generated", textForCopy(ChatUiModel.Message(prose, bot), "AI generated"))
+    }
+
+    @Test
+    fun copiedAssistantCodeAndCommandsPasteIntact() {
+        for (t in listOf("git status", "{\"a\": 1}", "```sh\nls -la\n```")) {
+            assertEquals(t, textForCopy(ChatUiModel.Message(t, bot), "AI generated"))
+        }
     }
 
     @Test
     fun copiedUserTextIsUnchanged() {
-        assertEquals("Hello", textForCopy(ChatUiModel.Message("Hello", me), "AI generated"))
+        val prose = "Here is a short summary of what you asked about."
+        assertEquals(prose, textForCopy(ChatUiModel.Message(prose, me), "AI generated"))
     }
 
     private val all: List<Localization> = listOf(
@@ -67,11 +75,14 @@ class AiGeneratedTransparencyTest {
         for (l in all) {
             assertTrue(l.aiGeneratedLabel.isNotBlank())
             assertTrue(l.aiGeneratedInfoText.isNotBlank())
+            assertTrue(l.aiGeneratedFilesInfoText.isNotBlank())
+            assertTrue(l.visibleAiLabelTitle.isNotBlank())
             assertTrue(l.onboardingTransparencyNotice.isNotBlank())
             assertTrue(l.saveImageToGallery.isNotBlank())
         }
         // Translated, not left at the English default.
         assertTrue(all.filter { it !== EnglishLocalization }.all { it.onboardingTransparencyNotice != EnglishLocalization.onboardingTransparencyNotice })
+        assertTrue(all.filter { it !== EnglishLocalization }.all { it.aiGeneratedFilesInfoText != EnglishLocalization.aiGeneratedFilesInfoText })
     }
 
     @Test

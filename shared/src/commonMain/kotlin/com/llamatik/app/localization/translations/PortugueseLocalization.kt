@@ -288,6 +288,7 @@ internal object PortugueseLocalization : Localization {
     override val aiGeneratedLabel = "Gerado por IA"
     override val aiGeneratedInfoDescription = "Sobre conteúdo gerado por IA"
     override val aiGeneratedInfoText = "As respostas são geradas por um modelo de IA executado no seu dispositivo ou num dispositivo Llamatik ao qual decidir ligar-se. Podem ser imprecisas."
+    override val aiGeneratedFilesInfoText = "As imagens e os vídeos guardados incluem metadados de conteúdo gerado por IA (nome do modelo e hora, nunca o seu prompt)."
     override val visibleAiLabelTitle = "Etiqueta de IA visível"
     override val visibleAiLabelDescription = "Adiciona uma etiqueta «AI GENERATED» às imagens e vídeos que guardar."
     override val onboardingTransparencyNotice = "O Llamatik executa modelos de IA generativa. O conteúdo que eles geram é gerado por IA e pode ser impreciso."
