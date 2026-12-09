@@ -22,8 +22,13 @@ internal object PlanLeakGuard {
      * Index in [text], at or after [from], up to which the text can be shown. Anything from a possible
      * plan start (a ```json fence or a line-leading `{`) is held until it is clear whether it is a plan.
      */
-    fun safeEnd(text: String, from: Int): Safe {
-        val start = holdStart(text, from)
+    fun safeEnd(text: String, from: Int, toolIds: Set<String> = emptySet()): Safe {
+        val jsonStart = holdStart(text, from)
+        // A line that is a call to a tool (`web.search {query: "x"}`) is held back, or while it could still become one.
+        toolCallHold(text, from, toolIds)?.let { (callStart, isCall) ->
+            if (jsonStart == null || callStart <= jsonStart) return Safe(callStart, isCall)
+        }
+        val start = jsonStart
             ?: return Safe(text.length - fencePrefixTail(text, from), false)
         val held = text.substring(start)
         return when {
@@ -45,6 +50,35 @@ internal object PlanLeakGuard {
             tail.substring(braceAt + block.length).trimStart().removePrefix("```").trim()
         }
         return (before.trimEnd() + "\n\n" + after).trim()
+    }
+
+    /**
+     * Start of the first line, from the line containing [from], that is a call to one of [toolIds]
+     * (normalised ids), and whether it already is one (false: the line is still a possible tool name).
+     */
+    private fun toolCallHold(text: String, from: Int, toolIds: Set<String>): Pair<Int, Boolean>? {
+        if (toolIds.isEmpty()) return null
+        var lineStart = if (from <= 0) 0 else text.lastIndexOf('\n', from - 1) + 1
+        while (lineStart <= text.length) {
+            val newline = text.indexOf('\n', lineStart)
+            val lineEnd = if (newline < 0) text.length else newline
+            val line = text.substring(lineStart, lineEnd)
+            val body = line.dropWhile { it == ' ' || it == '\t' || it == '`' }
+            val head = body.takeWhile { it.isLetterOrDigit() || it == '.' || it == '_' }
+            if (head.isNotEmpty() && head.first().isLetter()) {
+                val name = ToolCallText.normalise(head)
+                val rest = body.substring(head.length)
+                val delimiter = rest.trimStart().firstOrNull()
+                val lastLine = lineEnd >= text.length
+                when {
+                    name in toolIds && delimiter != null && delimiter in "({:" -> return lineStart to true
+                    lastLine && rest.isBlank() && toolIds.any { it.startsWith(name) } -> return lineStart to false
+                }
+            }
+            if (lineEnd >= text.length) break
+            lineStart = lineEnd + 1
+        }
+        return null
     }
 
     private fun holdStart(text: String, from: Int): Int? {

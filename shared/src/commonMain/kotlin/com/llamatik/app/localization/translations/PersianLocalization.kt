@@ -369,6 +369,8 @@ internal object PersianLocalization : Localization {
     override val webSearchTitle = "جستجوی وب"
     override val webSearchDescription = "به دستیار اجازه می‌دهد در اینترنت جستجو کند و صفحه‌های وب را بخواند. متن جستجو برای موتور جستجو ارسال می‌شود."
     override val webSearchEngine = "موتور جستجو"
+    override val webSearchSources = "منابع"
+    override val agentModelFormatWarning = "این مدل از ابزارها و جستجوی وب پشتیبانی قابل‌اعتمادی ندارد: پاسخ را در قالب مورد انتظار نداد و بنابراین درخواست از روی متن آن تفسیر شد. ممکن است نتیجه نادرست باشد. معمولاً مدل بزرگ‌تر بهتر کار می‌کند."
     override val webSearchBraveKeyLabel = "کلید API برای Brave Search"
     override val webSearchBraveKeyHelp = "بدون کلید، از DuckDuckGo استفاده می‌شود."
     override val webSearchConsentTitle = "اجازهٔ دسترسی به وب داده شود؟"

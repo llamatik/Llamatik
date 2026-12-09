@@ -370,6 +370,8 @@ Tus prioridades:
     override val webSearchTitle = "Búsqueda web"
     override val webSearchDescription = "Permite que el asistente busque en internet y lea páginas web. El texto de la búsqueda se envía al buscador."
     override val webSearchEngine = "Buscador"
+    override val webSearchSources = "Fuentes"
+    override val agentModelFormatWarning = "Este modelo no admite bien las herramientas ni la búsqueda web: no respondió en el formato esperado, así que la petición se interpretó a partir de su texto. El resultado puede ser incorrecto. Un modelo más grande suele funcionar mejor."
     override val webSearchBraveKeyLabel = "Clave de API de Brave Search"
     override val webSearchBraveKeyHelp = "Sin clave se usa DuckDuckGo."
     override val webSearchConsentTitle = "¿Permitir el acceso a la web?"

@@ -369,6 +369,8 @@ internal object JapaneseLocalization : Localization {
     override val webSearchTitle = "ウェブ検索"
     override val webSearchDescription = "アシスタントがインターネットを検索し、ウェブページを読めるようにします。検索テキストは検索エンジンに送信されます。"
     override val webSearchEngine = "検索エンジン"
+    override val webSearchSources = "出典"
+    override val agentModelFormatWarning = "このモデルはツールやウェブ検索を十分にサポートしていません。期待される形式で応答しなかったため、テキストから依頼を解釈しました。結果が正しくない可能性があります。通常は、より大きなモデルの方がうまく動作します。"
     override val webSearchBraveKeyLabel = "Brave Search APIキー"
     override val webSearchBraveKeyHelp = "キーがない場合は DuckDuckGo が使用されます。"
     override val webSearchConsentTitle = "ウェブへのアクセスを許可しますか？"

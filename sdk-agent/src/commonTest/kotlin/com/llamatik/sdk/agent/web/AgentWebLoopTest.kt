@@ -86,9 +86,21 @@ class AgentWebLoopTest {
         val backend = ScriptedBackend(listOf(searchPlan, "The Aroma is the cheapest at 30 euros (example.com)."))
         val events = runtime(backend).ask("look at the web for cheap coffee machines")
 
+        // The model followed the JSON format, so there is nothing to warn about.
+        assertTrue(events.none { it is AgentRuntimeEvent.ModelFormatWarning })
+
         val executing = events.filterIsInstance<AgentRuntimeEvent.Executing>().single()
         assertEquals("web.search", executing.toolId)
         assertEquals("Search the web", executing.displayName)
+        // The status line can say what is being searched.
+        assertEquals("cheap coffee machines", executing.detail)
+
+        // The pages the answer is based on are reported just before it completes.
+        val sources = events.filterIsInstance<AgentRuntimeEvent.Sources>().single().sources
+        assertEquals(listOf("https://example.com/coffee"), sources.map { it.url })
+        assertEquals("Cheap coffee machines", sources.single().title)
+        assertEquals("example.com", sources.single().host)
+        assertTrue(events.indexOfFirst { it is AgentRuntimeEvent.Sources } < events.indexOfFirst { it is AgentRuntimeEvent.ConversationalResponse })
 
         // The plan itself is never shown; only the answer is streamed.
         assertEquals("The Aroma is the cheapest at 30 euros (example.com).", events.answer())
@@ -111,6 +123,8 @@ class AgentWebLoopTest {
         assertTrue(requestedHosts.isEmpty())
         assertTrue("declined web access" in backend.prompts[1], backend.prompts[1])
         assertEquals("I couldn't search because you declined.", events.answer())
+        // Nothing was looked up, so there is nothing to cite.
+        assertTrue(events.none { it is AgentRuntimeEvent.Sources })
     }
 
     @Test
@@ -124,6 +138,13 @@ class AgentWebLoopTest {
         assertTrue("web.fetch" in backend.prompts[1])
         assertTrue("Do not output JSON" in backend.prompts[2], backend.prompts[2])
         assertEquals("The Aroma costs 30 euros.", events.answer())
+
+        // Once a page was read, that page is the source, not every search hit.
+        val fetching = events.filterIsInstance<AgentRuntimeEvent.Executing>().last()
+        assertEquals("example.com", fetching.detail)
+        val sources = events.filterIsInstance<AgentRuntimeEvent.Sources>().single().sources
+        assertEquals(listOf("https://example.com/coffee"), sources.map { it.url })
+        assertEquals("Coffee", sources.single().title)
     }
 
     @Test
@@ -145,5 +166,82 @@ class AgentWebLoopTest {
         assertFalse("RULE 4" in backend.prompts[0])
         assertTrue(requestedHosts.isEmpty())
         assertEquals("I can only chat.", events.answer())
+    }
+
+    @Test
+    fun `asked to look on google the agent searches instead and cites real pages`() = runTest {
+        val googlePlan =
+            """{"steps": [{"tool": "web.fetch", "arguments": {"url": "https://www.google.com"}, "stepId": "step_1", "dependsOn": []}], "confidence": 0.9}"""
+        val backend = ScriptedBackend(listOf(googlePlan, searchPlan, "The Aroma is the cheapest."))
+        val events = runtime(backend).ask("look at google.com and search for coffee machines and list the cheapest")
+
+        // Google is never contacted; the search engine page cannot be read, so the model searches.
+        assertEquals(listOf("html.duckduckgo.com"), requestedHosts)
+        assertTrue("web.search" in backend.prompts[1] && "search engine" in backend.prompts[1], backend.prompts[1])
+        assertEquals("The Aroma is the cheapest.", events.answer())
+        val sources = events.filterIsInstance<AgentRuntimeEvent.Sources>().single().sources
+        assertEquals(listOf("https://example.com/coffee"), sources.map { it.url })
+        // The planner is told up front not to read search engines.
+        assertTrue("never web.fetch of the search engine" in backend.prompts[0])
+    }
+
+    @Test
+    fun `a tool call written as text is run, not shown`() = runTest {
+        val backend = ScriptedBackend(listOf("""WEB.SEARCH {query: "cheap coffee machines"}""", "The Aroma is the cheapest."))
+        val events = runtime(backend).ask("look for the cheapest coffee machines in the internet and list them")
+
+        assertEquals("web.search", events.filterIsInstance<AgentRuntimeEvent.Executing>().single().toolId)
+        assertEquals(listOf("html.duckduckgo.com"), requestedHosts)
+        // The improvised call never reaches the chat; only the answer does.
+        assertEquals("The Aroma is the cheapest.", events.answer())
+        assertTrue(events.filterIsInstance<AgentRuntimeEvent.ResponseDelta>().none { "WEB.SEARCH" in it.chunk })
+    }
+
+    @Test
+    fun `a one word answer that starts like a tool name is still shown`() = runTest {
+        val backend = ScriptedBackend(listOf("Web"))
+        val events = runtime(backend).ask("say one word")
+        assertEquals("Web", events.answer())
+    }
+
+    @Test
+    fun `a sentence followed by a text call runs the search and shows neither`() = runTest {
+        val reply = "I will perform a web.search query to find the cheapest coffee machines.\nweb.search {query: \"cheapest coffee machines near me\" }"
+        val backend = ScriptedBackend(listOf(reply, "The Aroma is the cheapest."))
+        val events = runtime(backend).ask("look for the cheapest coffee machines in the internet and list them")
+
+        assertEquals("web.search", events.filterIsInstance<AgentRuntimeEvent.Executing>().single().toolId)
+        assertEquals(listOf("html.duckduckgo.com"), requestedHosts)
+        // The call itself is held back; the narration may show briefly and the app clears it when the step starts.
+        val before = events.takeWhile { it !is AgentRuntimeEvent.Executing }
+            .filterIsInstance<AgentRuntimeEvent.ResponseDelta>().joinToString("") { it.chunk }
+        assertTrue("web.search {" !in before, before)
+        assertEquals("The Aroma is the cheapest.", events.filterIsInstance<AgentRuntimeEvent.ResponseDelta>()
+            .joinToString("") { it.chunk }.removePrefix(before))
+    }
+
+    @Test
+    fun `a model that writes the call as text still searches, and the user is warned`() = runTest {
+        val backend = ScriptedBackend(listOf("""WEB.SEARCH {query: "cheap coffee machines"}""", "The Aroma is the cheapest."))
+        val events = runtime(backend).ask("look for the cheapest coffee machines")
+
+        // The search runs anyway, and the warning comes once, before the step starts.
+        assertEquals(1, events.count { it is AgentRuntimeEvent.ModelFormatWarning })
+        assertTrue(
+            events.indexOfFirst { it is AgentRuntimeEvent.ModelFormatWarning } <
+                events.indexOfFirst { it is AgentRuntimeEvent.Executing },
+        )
+        assertEquals(listOf("html.duckduckgo.com"), requestedHosts)
+        assertEquals("The Aroma is the cheapest.", events.answer())
+    }
+
+    @Test
+    fun `the warning is given once even when several rounds are recovered from text`() = runTest {
+        val backend = ScriptedBackend(
+            listOf("""web.search {query: "coffee"}""", """web.fetch {url: "https://example.com/coffee"}""", "Done."),
+        )
+        val events = runtime(backend).ask("find coffee machines")
+        assertEquals(2, events.count { it is AgentRuntimeEvent.Executing })
+        assertEquals(1, events.count { it is AgentRuntimeEvent.ModelFormatWarning })
     }
 }

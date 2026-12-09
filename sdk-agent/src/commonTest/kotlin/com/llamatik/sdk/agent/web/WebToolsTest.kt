@@ -142,4 +142,32 @@ class WebToolsTest {
         val tool = WebFetchTool(settings, WebAccessGate(settings, Consent(WebAccessDecision.DENY)), client(body = "PDF", type = "application/pdf"))
         assertIs<ToolResult.Failure>(tool.execute(mapOf("url" to "https://example.com/file.pdf")))
     }
+
+    @Test
+    fun `reading a search engine results page runs a search with the same words`() = runTest {
+        val settings = WebSearchSettings(MapSettings()).also { it.enabled = true; it.consentGranted = true }
+        val registry = com.llamatik.sdk.agent.registry.ToolRegistry().apply {
+            registerWebTools(settings, Consent(WebAccessDecision.DENY), client())
+        }
+        val fetch = registry.get(WebToolIds.FETCH)!!
+        val result = fetch.execute(mapOf("url" to "https://www.google.com/search?q=cheap+coffee+machines"))
+        assertIs<ToolResult.Success>(result)
+        assertTrue("was searched instead" in result.summary, result.summary)
+        assertTrue("https://example.com/coffee" in result.summary, result.summary)
+        // Google itself was never contacted.
+        assertEquals(1, requests.size)
+        assertTrue("duckduckgo" in requests.single(), requests.single())
+    }
+
+    @Test
+    fun `a bare search engine address is refused with a pointer to web search`() = runTest {
+        val settings = WebSearchSettings(MapSettings()).also { it.enabled = true }
+        val consent = Consent(WebAccessDecision.ALLOW_ALWAYS)
+        val registry = com.llamatik.sdk.agent.registry.ToolRegistry().apply { registerWebTools(settings, consent, client()) }
+        val result = registry.get(WebToolIds.FETCH)!!.execute(mapOf("url" to "https://www.google.com"))
+        assertIs<ToolResult.Failure>(result)
+        assertTrue("web.search" in result.message, result.message)
+        assertTrue(requests.isEmpty())
+        assertTrue(consent.asked.isEmpty())
+    }
 }

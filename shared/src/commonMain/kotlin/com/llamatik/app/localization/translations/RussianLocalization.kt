@@ -370,6 +370,8 @@ internal object RussianLocalization : Localization {
     override val webSearchTitle = "Поиск в интернете"
     override val webSearchDescription = "Позволяет ассистенту искать в интернете и читать веб-страницы. Текст запроса отправляется поисковой системе."
     override val webSearchEngine = "Поисковая система"
+    override val webSearchSources = "Источники"
+    override val agentModelFormatWarning = "Эта модель плохо поддерживает инструменты и поиск в интернете: она ответила не в ожидаемом формате, поэтому запрос был истолкован по её тексту. Результат может быть неверным. Более крупная модель обычно работает лучше."
     override val webSearchBraveKeyLabel = "Ключ API Brave Search"
     override val webSearchBraveKeyHelp = "Без ключа используется DuckDuckGo."
     override val webSearchConsentTitle = "Разрешить доступ в интернет?"

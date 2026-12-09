@@ -54,3 +54,27 @@ internal object WebUrlGuard {
         host == "::1" || host == "::" || host.startsWith("fe80:") || host.startsWith("fc") ||
             host.startsWith("fd") || host.startsWith("::ffff:")
 }
+
+/**
+ * Search engines answer with scripts, consent screens and boilerplate, so reading their pages gives
+ * the model nothing ("Google Search: if you have trouble accessing…"). A request to read one is
+ * turned into a search with the same words instead.
+ */
+internal object SearchEnginePages {
+
+    private val hostPattern = Regex(
+        """(^|\.)(google\.[a-z.]{2,6}|bing\.com|duckduckgo\.com|search\.yahoo\.[a-z.]{2,6}|yandex\.[a-z.]{2,6}|baidu\.com|ecosia\.org|startpage\.com|search\.brave\.com)$""",
+    )
+    private val queryKeys = listOf("q", "query", "p", "text", "wd")
+
+    fun isSearchEngine(url: String): Boolean {
+        val host = runCatching { Url(url.trim()).host.lowercase() }.getOrNull() ?: return false
+        return hostPattern.containsMatchIn(host)
+    }
+
+    /** The words searched for in a results-page URL such as `https://www.google.com/search?q=coffee`. */
+    fun queryOf(url: String): String? {
+        val parsed = runCatching { Url(url.trim()) }.getOrNull() ?: return null
+        return queryKeys.firstNotNullOfOrNull { parsed.parameters[it]?.trim()?.takeIf { v -> v.isNotEmpty() } }
+    }
+}

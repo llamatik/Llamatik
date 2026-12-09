@@ -1,5 +1,14 @@
 package com.llamatik.sdk.agent.web
 
+import com.llamatik.sdk.agent.tools.ToolResult
+import com.russhwolf.settings.MapSettings
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -139,5 +148,73 @@ class WebSearchParsingTest {
     fun `an unexpected brave body gives no results`() {
         assertTrue(BraveSearch.parse("""{"error": "x"}""", 5).isEmpty())
         assertTrue(BraveSearch.parse("not json", 5).isEmpty())
+    }
+}
+
+class WebSourcesTest {
+
+    @Test
+    fun `search results are read back from the tool output`() = runTest {
+        val settings = WebSearchSettings(MapSettings()).also { it.enabled = true; it.consentGranted = true }
+        val html = """
+            <a class="result__a" href="https://a.example/one">First <b>page</b></a><a class="result__snippet" href="x">One.</a>
+            <a class="result__a" href="https://www.b.example/two">Second</a>
+        """.trimIndent()
+        val client = HttpClient(
+            MockEngine { respond(html, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/html")) },
+        )
+        val tool = WebSearchTool(settings, WebAccessGate(settings) { WebAccessDecision.DENY }, client)
+        val output = (tool.execute(mapOf("query" to "x")) as ToolResult.Success).summary
+
+        val sources = WebSources.fromSearch(output)
+        assertEquals(listOf("First page", "Second"), sources.map { it.title })
+        assertEquals(listOf("https://a.example/one", "https://www.b.example/two"), sources.map { it.url })
+        assertEquals("b.example", sources[1].host)
+    }
+
+    @Test
+    fun `a fetched page is read back, with and without a title`() {
+        assertEquals(
+            WebSource("Deals", "https://example.com/deals"),
+            WebSources.fromFetch("Page https://example.com/deals — Deals:\nbody text").single(),
+        )
+        assertEquals("example.com", WebSources.fromFetch("Page https://www.example.com/x:\nbody").single().title)
+        assertTrue(WebSources.fromFetch("something else").isEmpty())
+    }
+
+    @Test
+    fun `read pages win over search results and duplicates are dropped`() {
+        val search = listOf(WebSource("A", "https://a.example"), WebSource("A again", "https://a.example"), WebSource("B", "https://b.example"))
+        assertEquals(listOf("https://a.example", "https://b.example"), WebSources.toShow(search, emptyList()).map { it.url })
+        assertEquals(listOf("https://b.example"), WebSources.toShow(search, listOf(WebSource("B", "https://b.example"))).map { it.url })
+    }
+
+    @Test
+    fun `the status detail is the query for a search and the site for a page`() {
+        assertEquals("cheap coffee", WebSources.detail(WebToolIds.SEARCH, mapOf("query" to " cheap coffee ")))
+        assertEquals("example.com", WebSources.detail(WebToolIds.FETCH, mapOf("url" to "https://www.example.com/a/b")))
+        assertEquals("", WebSources.detail("calendar.create_event", mapOf("title" to "x")))
+    }
+}
+
+class SearchEnginePagesTest {
+
+    @Test
+    fun `search engines are recognised, ordinary sites are not`() {
+        listOf(
+            "https://www.google.com/", "https://google.es/search?q=x", "https://www.bing.com/search?q=x",
+            "https://duckduckgo.com/?q=x", "https://search.yahoo.com/search?p=x", "https://yandex.ru/search/?text=x",
+        ).forEach { assertTrue(SearchEnginePages.isSearchEngine(it), it) }
+        listOf("https://example.com/google.com", "https://notgoogle.com/", "https://googleapis.example.org/").forEach {
+            assertFalse(SearchEnginePages.isSearchEngine(it), it)
+        }
+    }
+
+    @Test
+    fun `the searched words are read from the results url`() {
+        assertEquals("coffee machines", SearchEnginePages.queryOf("https://www.google.com/search?q=coffee+machines"))
+        assertEquals("cheap coffee", SearchEnginePages.queryOf("https://search.yahoo.com/search?p=cheap%20coffee"))
+        assertNull(SearchEnginePages.queryOf("https://www.google.com/"))
+        assertNull(SearchEnginePages.queryOf("https://www.google.com/search?q="))
     }
 }

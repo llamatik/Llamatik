@@ -366,6 +366,8 @@ interface Localization {
     val webSearchTitle: String get() = "Web search"
     val webSearchDescription: String get() = "Lets the assistant search the internet and read web pages. Search text is sent to the search engine."
     val webSearchEngine: String get() = "Search engine"
+    val webSearchSources: String get() = "Sources"
+    val agentModelFormatWarning: String get() = "This model doesn't reliably support tools or web search: it didn't answer in the expected format, so the request was interpreted from its text. The result may be wrong. A larger model usually works better."
     val webSearchDuckDuckGo: String get() = "DuckDuckGo"
     val webSearchBrave: String get() = "Brave Search"
     val webSearchBraveKeyLabel: String get() = "Brave Search API key"

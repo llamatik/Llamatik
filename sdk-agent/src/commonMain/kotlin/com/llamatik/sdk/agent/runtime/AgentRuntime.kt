@@ -17,6 +17,8 @@ import com.llamatik.sdk.agent.registry.ActionRegistry
 import com.llamatik.sdk.agent.registry.CapabilityRegistry
 import com.llamatik.sdk.agent.registry.ToolRegistry
 import com.llamatik.sdk.agent.registry.WorkflowRegistry
+import com.llamatik.sdk.agent.web.WebSource
+import com.llamatik.sdk.agent.web.WebSources
 import com.llamatik.sdk.agent.web.WebToolIds
 import com.llamatik.sdk.chat.ChatMessage
 import com.llamatik.sdk.chat.ChatRunner
@@ -32,11 +34,24 @@ import kotlin.time.ExperimentalTime
 sealed interface AgentRuntimeEvent {
     data object Planning : AgentRuntimeEvent
     data class PlanReady(val plan: ExecutionPlan) : AgentRuntimeEvent
-    data class Executing(val stepId: String, val toolId: String, val displayName: String = toolId) : AgentRuntimeEvent
+    /** [detail] says what the step works on: the search query, or the site being read. Empty otherwise. */
+    data class Executing(
+        val stepId: String,
+        val toolId: String,
+        val displayName: String = toolId,
+        val detail: String = "",
+    ) : AgentRuntimeEvent
     data class StepCompleted(val result: ExecutionResult) : AgentRuntimeEvent
     data object GeneratingResponse : AgentRuntimeEvent
     data class ResponseDelta(val chunk: String) : AgentRuntimeEvent
     data class Completed(val response: String, val results: List<ExecutionResult>) : AgentRuntimeEvent
+    /** The web pages an answer is based on, sent just before the answer completes. */
+    data class Sources(val sources: List<WebSource>) : AgentRuntimeEvent
+    /**
+     * The model did not answer in the tool format, so its request was read out of free text. The action
+     * still runs; the chat should tell the user the model does not reliably support tools.
+     */
+    data object ModelFormatWarning : AgentRuntimeEvent
     data class Failed(val message: String) : AgentRuntimeEvent
     data class ConversationalResponse(val text: String) : AgentRuntimeEvent
 }
@@ -100,11 +115,16 @@ class AgentRuntime private constructor(
         // Results of web tools, fed back so the model can answer from them.
         val observations = mutableListOf<String>()
         var rounds = 0
+        var warnedAboutFormat = false
+        val searchResults = mutableListOf<WebSource>()
+        val readPages = mutableListOf<WebSource>()
 
         while (true) {
             when (val current = result) {
                 is PlannerResult.ConversationalResponse -> {
                     // Tokens were already delivered via ResponseDelta; signal completion.
+                    WebSources.toShow(searchResults, readPages).takeIf { it.isNotEmpty() }
+                        ?.let { send(AgentRuntimeEvent.Sources(it)) }
                     send(AgentRuntimeEvent.ConversationalResponse(current.text))
                     return@channelFlow
                 }
@@ -119,6 +139,10 @@ class AgentRuntime private constructor(
                         return@channelFlow
                     }
                     val plan = current.executionPlan
+                    if (current.recoveredFromText && !warnedAboutFormat) {
+                        warnedAboutFormat = true
+                        send(AgentRuntimeEvent.ModelFormatWarning)
+                    }
                     send(AgentRuntimeEvent.PlanReady(plan))
                     val executionResults = executePlan(plan, sessionId)
 
@@ -137,6 +161,12 @@ class AgentRuntime private constructor(
                     }
 
                     rounds++
+                    observed.filter { it.status == ExecutionStatus.SUCCEEDED }.forEach { result ->
+                        when (result.toolId) {
+                            WebToolIds.SEARCH -> searchResults += WebSources.fromSearch(result.outputSummary)
+                            WebToolIds.FETCH -> readPages += WebSources.fromFetch(result.outputSummary)
+                        }
+                    }
                     observations += observationText(plan, executionResults)
                     send(AgentRuntimeEvent.GeneratingResponse)
                     result = planner.plan(
@@ -167,7 +197,14 @@ class AgentRuntime private constructor(
             }
 
             val toolDisplayName = toolRegistry.get(step.toolId)?.displayName ?: step.toolId
-            send(AgentRuntimeEvent.Executing(step.stepId, step.toolId, toolDisplayName))
+            send(
+                AgentRuntimeEvent.Executing(
+                    stepId = step.stepId,
+                    toolId = step.toolId,
+                    displayName = toolDisplayName,
+                    detail = WebSources.detail(step.toolId, step.arguments),
+                ),
+            )
             val result = executionEngine.execute(step, sessionId)
             executionResults += result
             if (result.status == ExecutionStatus.SUCCEEDED) {

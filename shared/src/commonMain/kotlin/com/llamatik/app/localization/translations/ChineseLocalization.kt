@@ -371,6 +371,8 @@ internal object ChineseLocalization : Localization {
     override val webSearchTitle = "网页搜索"
     override val webSearchDescription = "允许助手搜索互联网并阅读网页。搜索文本将发送给搜索引擎。"
     override val webSearchEngine = "搜索引擎"
+    override val webSearchSources = "来源"
+    override val agentModelFormatWarning = "此模型对工具和网页搜索的支持不够可靠：它没有按预期格式回复，因此根据其文本解读了请求。结果可能有误。通常更大的模型效果更好。"
     override val webSearchBraveKeyLabel = "Brave Search API 密钥"
     override val webSearchBraveKeyHelp = "没有密钥时将使用 DuckDuckGo。"
     override val webSearchConsentTitle = "允许访问网络？"

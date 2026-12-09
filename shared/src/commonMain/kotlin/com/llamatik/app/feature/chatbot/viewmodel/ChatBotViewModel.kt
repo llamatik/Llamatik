@@ -72,6 +72,8 @@ import com.llamatik.host.LoadedModels
 import com.llamatik.network.client.LlamatikServerClient
 import com.llamatik.network.client.StreamExpiredException
 import com.llamatik.sdk.agent.runtime.AgentRuntimeEvent
+import com.llamatik.sdk.agent.web.WebSource
+import com.llamatik.sdk.agent.web.WebToolIds
 import com.russhwolf.settings.Settings
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.FileKitType
@@ -2780,9 +2782,48 @@ class ChatBotViewModel(
     }
 
     private suspend fun handleAgentMessage(userMessage: String) {
+        // After a restart the native generator can be missing while the UI says a model is loaded.
+        // The agent calls the model directly, so load it once more and retry instead of failing.
+        if (runAgentTurn(userMessage, allowReloadRetry = true)) return
+        reloadGenerateModel()
+        runAgentTurn(userMessage, allowReloadRetry = false)
+    }
+
+    /** Loads the selected (or first available) local generation model again. */
+    private suspend fun reloadGenerateModel(): Boolean {
+        val selected = _state.value.selectedGenerateModelName
+        val candidates = _state.value.generateModels +
+            getModelsUseCase.getDefaultGenerateModels().getOrNull().orEmpty()
+        val model = candidates.firstOrNull { it.name == selected && !resolveAndMigratePath(it).isNullOrBlank() }
+            ?: candidates.firstOrNull { !resolveAndMigratePath(it).isNullOrBlank() }
+            ?: return false
+        val path = resolveAndMigratePath(model) ?: return false
+        Logger.w("ChatBotViewModel") { "Agent: generator not ready, reloading ${model.name}" }
+        _state.value = _state.value.copy(isGenerateModelLoading = true)
+        kvCacheValid = false
+        val loaded = LlamaBridge.initGenerateModel(path)
+        _state.value = _state.value.copy(
+            selectedGenerateModelName = if (loaded) model.name else _state.value.selectedGenerateModelName,
+            isGenerateModelLoaded = loaded,
+            isGenerateModelLoading = false,
+        )
+        return loaded
+    }
+
+    /**
+     * Runs one agent turn and shows its events. Returns false, without showing anything, when the model
+     * was not ready and [allowReloadRetry] lets the caller reload it and try again.
+     */
+    private suspend fun runAgentTurn(userMessage: String, allowReloadRetry: Boolean): Boolean {
+        var needsReload = false
         val conversationHistory = toChatMessages(_conversation.value.dropLast(1)).withLanguageHint()
         val sessionId = currentChatId ?: userMessage.hashCode().toString()
         val acc = StringBuilder()
+        // Web pages the answer is based on, listed under it like a citation list.
+        var sourcesFooter = ""
+        // Set when the model did not follow the tool format; shown under the answer.
+        var modelWarning = false
+        fun footer() = sourcesFooter + if (modelWarning) modelFormatWarningFooter() else ""
         try {
             chatAgentCoordinator!!.processMessage(
                 userMessage = userMessage,
@@ -2792,8 +2833,20 @@ class ChatBotViewModel(
                 when (event) {
                     is AgentRuntimeEvent.Planning -> { /* wait silently — no status flash */ }
                     is AgentRuntimeEvent.PlanReady -> {}
-                    is AgentRuntimeEvent.Executing ->
-                        updateLastBotMessage("⚙️ ${event.displayName}…")
+                    is AgentRuntimeEvent.Executing -> {
+                        // Anything the model said before choosing the tool ("I will search…") is not part of the answer.
+                        acc.clear()
+                        // Say what is being searched or read, so the user can see where the agent is looking.
+                        val detail = event.detail.takeIf { it.isNotBlank() }
+                        val label = when {
+                            detail == null -> event.displayName
+                            event.toolId == WebToolIds.SEARCH -> "${event.displayName}: “$detail”"
+                            else -> "${event.displayName}: $detail"
+                        }
+                        updateLastBotMessage("⚙️ $label…")
+                    }
+                    is AgentRuntimeEvent.Sources -> sourcesFooter = webSourcesFooter(event.sources)
+                    is AgentRuntimeEvent.ModelFormatWarning -> modelWarning = true
                     is AgentRuntimeEvent.StepCompleted -> {}
                     is AgentRuntimeEvent.GeneratingResponse -> {}
                     is AgentRuntimeEvent.ResponseDelta -> {
@@ -2804,7 +2857,7 @@ class ChatBotViewModel(
                     }
                     is AgentRuntimeEvent.Completed -> {
                         _conversation.value = _conversation.value.dropLast(1) +
-                            ChatUiModel.Message(event.response, ChatUiModel.Author.bot)
+                            ChatUiModel.Message(event.response.trimEnd() + footer(), ChatUiModel.Author.bot)
                         _state.value = _state.value.copy(isGenerating = false)
                         _sideEffects.trySend(ChatBotSideEffects.OnMessageLoaded)
                         _sideEffects.trySend(ChatBotSideEffects.ScrollToBottom)
@@ -2812,16 +2865,21 @@ class ChatBotViewModel(
                         persistCurrentConversationIfNeeded()
                     }
                     is AgentRuntimeEvent.Failed -> {
-                        updateLastBotMessage("${localization.thereIsAProblemWithAI}: ${event.message}")
-                        _state.value = _state.value.copy(isGenerating = false)
-                        _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
+                        if (allowReloadRetry && event.message.contains("generator not ready", ignoreCase = true)) {
+                            needsReload = true
+                        } else {
+                            updateLastBotMessage("${localization.thereIsAProblemWithAI}: ${event.message}")
+                            _state.value = _state.value.copy(isGenerating = false)
+                            _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
+                        }
                     }
                     is AgentRuntimeEvent.ConversationalResponse -> {
                         // Tokens already arrived via ResponseDelta; acc has the full text.
                         // Fallback: if no deltas arrived (e.g. empty response), use event.text.
-                        if (acc.isEmpty() && event.text.isNotBlank()) {
+                        if (acc.isEmpty() && event.text.isNotBlank() || footer().isNotEmpty()) {
+                            val answer = if (acc.isNotEmpty()) acc.toString() else event.text
                             _conversation.value = _conversation.value.dropLast(1) +
-                                ChatUiModel.Message(event.text, ChatUiModel.Author.bot)
+                                ChatUiModel.Message(answer.trimEnd() + footer(), ChatUiModel.Author.bot)
                         }
                         _state.value = _state.value.copy(isGenerating = false)
                         _sideEffects.trySend(ChatBotSideEffects.OnMessageLoaded)
@@ -2837,6 +2895,23 @@ class ChatBotViewModel(
             _state.value = _state.value.copy(isGenerating = false)
             _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
         }
+        return !needsReload
+    }
+
+    /** A quoted note under the answer: the selected model did not follow the tool format. */
+    private fun modelFormatWarningFooter(): String {
+        val model = _state.value.selectedGenerateModelName?.let { " ($it)" }.orEmpty()
+        return "\n\n> ⚠️ ${localization.agentModelFormatWarning}$model"
+    }
+
+    /** Markdown list of the pages an answer used; the chat renders the links. */
+    private fun webSourcesFooter(sources: List<WebSource>): String {
+        if (sources.isEmpty()) return ""
+        val items = sources.joinToString("\n") { source ->
+            val title = source.title.replace("[", "(").replace("]", ")").ifBlank { source.host }
+            "- [$title](${source.url}) · ${source.host}"
+        }
+        return "\n\n**${localization.webSearchSources}**\n$items"
     }
 
     private fun emitBot(text: String) {

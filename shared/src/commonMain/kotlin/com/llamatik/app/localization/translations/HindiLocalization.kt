@@ -369,6 +369,8 @@ internal object HindiLocalization : Localization {
     override val webSearchTitle = "वेब खोज"
     override val webSearchDescription = "असिस्टेंट को इंटरनेट पर खोजने और वेब पेज पढ़ने की अनुमति देता है। खोज का टेक्स्ट सर्च इंजन को भेजा जाता है।"
     override val webSearchEngine = "सर्च इंजन"
+    override val webSearchSources = "स्रोत"
+    override val agentModelFormatWarning = "यह मॉडल टूल्स और वेब सर्च को भरोसेमंद ढंग से सपोर्ट नहीं करता: इसने अपेक्षित फ़ॉर्मैट में जवाब नहीं दिया, इसलिए अनुरोध को उसके टेक्स्ट से समझा गया। परिणाम गलत हो सकता है। बड़ा मॉडल आमतौर पर बेहतर काम करता है।"
     override val webSearchBraveKeyLabel = "Brave Search API कुंजी"
     override val webSearchBraveKeyHelp = "कुंजी के बिना DuckDuckGo इस्तेमाल होगा।"
     override val webSearchConsentTitle = "वेब एक्सेस की अनुमति दें?"

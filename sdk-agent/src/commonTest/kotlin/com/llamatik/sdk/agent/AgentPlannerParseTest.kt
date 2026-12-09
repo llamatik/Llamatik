@@ -10,6 +10,13 @@ import com.llamatik.sdk.agent.tools.ToolDefinition
 import com.llamatik.sdk.agent.tools.ToolMetadata
 import com.llamatik.sdk.agent.tools.ToolResult
 import com.llamatik.sdk.agent.tools.ToolSchema
+import com.llamatik.sdk.agent.web.WebAccessDecision
+import com.llamatik.sdk.agent.web.WebSearchSettings
+import com.llamatik.sdk.agent.web.registerWebTools
+import com.russhwolf.settings.MapSettings
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -93,5 +100,48 @@ class AgentPlannerParseTest {
     fun `json that is not a plan is still shown`() {
         val json = """{"name": "Llamatik", "version": 2}"""
         assertEquals(json, assertIs<PlannerResult.ConversationalResponse>(planner.parsePlan(json)).text)
+    }
+
+    @Test
+    fun `a plan cut off by the token limit is not shown as JSON`() {
+        val truncated = """{"steps": [{"tool": "search", "arguments": {"query": "coffee machines"}}, {"tool": "scrape", "arguments": {"url": "https://www.goo"""
+        val text = assertIs<PlannerResult.ConversationalResponse>(planner.parsePlan(truncated)).text
+        assertFalse(text.contains("steps"), text)
+        assertTrue(text.contains("couldn't work out"), text)
+    }
+
+    @Test
+    fun `an invented plan says where web search can be turned on when it is off`() {
+        val registry = ToolRegistry().apply {
+            registerTool(tool)
+            registerWebTools(WebSearchSettings(MapSettings()), { WebAccessDecision.DENY }, HttpClient(MockEngine { respond("") }))
+        }
+        val text = assertIs<PlannerResult.ConversationalResponse>(
+            AgentPlanner(registry).parsePlan("""{"steps": [{"tool": "search", "arguments": {"query": "x"}}]}"""),
+        ).text
+        assertTrue(text.contains("Settings"), text)
+        // The same hint on a plan that could not be read at all.
+        val cut = AgentPlanner(registry).parsePlan("""{"steps": [{"tool": "sea""")
+        assertTrue(assertIs<PlannerResult.ConversationalResponse>(cut).text.contains("Settings"))
+    }
+
+    @Test
+    fun `a plan read out of text is marked as recovered, a JSON plan is not`() {
+        val registry = ToolRegistry().apply {
+            registerWebTools(WebSearchSettings(MapSettings()).also { it.enabled = true }, { WebAccessDecision.DENY }, HttpClient(MockEngine { respond("") }))
+        }
+        val planner = AgentPlanner(registry)
+        val fromText = assertIs<PlannerResult.Plan>(planner.parsePlan("""web.search {query: "coffee"}"""))
+        assertTrue(fromText.recoveredFromText)
+        val fromJson = assertIs<PlannerResult.Plan>(
+            planner.parsePlan("""{"steps": [{"tool": "web.search", "arguments": {"query": "coffee"}}]}"""),
+        )
+        assertFalse(fromJson.recoveredFromText)
+    }
+
+    @Test
+    fun `an unreadable plan suggests a larger model`() {
+        val text = assertIs<PlannerResult.ConversationalResponse>(planner.parsePlan("""{"steps": "none"}""")).text
+        assertTrue(text.contains("larger model"), text)
     }
 }

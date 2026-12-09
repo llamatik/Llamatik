@@ -370,6 +370,8 @@ internal object CatalanLocalization : Localization {
     override val webSearchTitle = "Cerca web"
     override val webSearchDescription = "Permet que l'assistent cerqui a internet i llegeixi pàgines web. El text de la cerca s'envia al cercador."
     override val webSearchEngine = "Cercador"
+    override val webSearchSources = "Fonts"
+    override val agentModelFormatWarning = "Aquest model no admet bé les eines ni la cerca web: no ha respost en el format esperat, de manera que la petició s'ha interpretat a partir del seu text. El resultat pot ser incorrecte. Un model més gran sol funcionar millor."
     override val webSearchBraveKeyLabel = "Clau d'API de Brave Search"
     override val webSearchBraveKeyHelp = "Sense clau s'utilitza DuckDuckGo."
     override val webSearchConsentTitle = "Voleu permetre l'accés a la web?"

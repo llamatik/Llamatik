@@ -97,6 +97,8 @@ class WebFetchTool(
     private val settings: WebSearchSettings,
     private val gate: WebAccessGate,
     client: HttpClient,
+    /** Runs a search; used when asked to read a search engine's page, which has nothing readable. */
+    private val searchInstead: (suspend (query: String) -> ToolResult)? = null,
 ) : WebTool(settings) {
     private val fetcher = WebPageFetcher(client)
 
@@ -110,6 +112,22 @@ class WebFetchTool(
         if (url.isEmpty()) return ToolResult.Failure("Missing url")
         // Refuse local addresses before asking the user about them.
         WebUrlGuard.problem(url)?.let { return ToolResult.Failure(it) }
+
+        if (SearchEnginePages.isSearchEngine(url)) {
+            val query = SearchEnginePages.queryOf(url)
+            if (query == null || searchInstead == null) {
+                return ToolResult.Failure(
+                    "That is a search engine, not a page with content. Use web.search with the words to look for.",
+                )
+            }
+            return when (val result = searchInstead.invoke(query)) {
+                is ToolResult.Success -> ToolResult.Success(
+                    "Search engine pages cannot be read, so \"$query\" was searched instead.\n${result.summary}",
+                    result.data,
+                )
+                else -> result
+            }
+        }
 
         val host = runCatching { Url(url).host }.getOrDefault(url)
         if (!gate.allow(WebAccessRequest(destination = host, detail = url, isSearch = false))) {
@@ -141,6 +159,7 @@ fun ToolRegistry.registerWebTools(
     client: HttpClient = webHttpClient(),
 ) {
     val gate = WebAccessGate(settings, consent)
-    registerTool(WebSearchTool(settings, gate, client))
-    registerTool(WebFetchTool(settings, gate, client))
+    val search = WebSearchTool(settings, gate, client)
+    registerTool(search)
+    registerTool(WebFetchTool(settings, gate, client) { query -> search.execute(mapOf("query" to query)) })
 }

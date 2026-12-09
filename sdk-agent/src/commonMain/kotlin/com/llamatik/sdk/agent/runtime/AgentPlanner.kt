@@ -60,13 +60,20 @@ class AgentPlanner(
                 if (streamMode == null) {
                     val trimmed = text.trimStart()
                     if (trimmed.isNotEmpty()) {
-                        streamMode = !trimmed.startsWith("{")
-                        emitted = text.length - trimmed.length // skip leading whitespace
+                        // A plan or a tool call written as text is not shown; wait while the start could still be one.
+                        when (ToolCallText.classify(trimmed, toolRegistry)) {
+                            ToolCallText.Start.PLAN -> streamMode = false
+                            ToolCallText.Start.TEXT -> {
+                                streamMode = true
+                                emitted = text.length - trimmed.length // skip leading whitespace
+                            }
+                            ToolCallText.Start.UNDECIDED -> Unit
+                        }
                     }
                 }
                 // JSON plan (mode false): don't stream raw tokens to UI.
                 if (streamMode == true && !planAfterText) {
-                    val safe = PlanLeakGuard.safeEnd(text, emitted)
+                    val safe = PlanLeakGuard.safeEnd(text, emitted, toolIds())
                     if (safe.end > emitted) {
                         onConversationalDelta(text.substring(emitted, safe.end))
                         emitted = safe.end
@@ -77,6 +84,10 @@ class AgentPlanner(
             onComplete = {
                 planResult = parsePlan(accumulated.toString())
                 // Text that was held back while it might have been a plan, but turned out to be conversation.
+                // A short reply that could have been the start of a tool name, but was not a call.
+                if (streamMode == null && planResult is PlannerResult.ConversationalResponse) {
+                    accumulated.toString().trim().takeIf { it.isNotEmpty() }?.let(onConversationalDelta)
+                }
                 if (streamMode == true && !planAfterText && planResult is PlannerResult.ConversationalResponse) {
                     val rest = accumulated.substring(emitted)
                     if (rest.isNotEmpty()) onConversationalDelta(rest)
@@ -92,6 +103,11 @@ class AgentPlanner(
     }
 
     internal fun parsePlan(raw: String): PlannerResult {
+        // The model wrote a call as text (web.search {query: "..."}) instead of the JSON plan.
+        // Web tools only read; an introductory sentence before such a call does not change what is asked.
+        ToolCallText.toPlan(raw, toolRegistry) { it.id in WebToolIds.all }
+            ?.let { return PlannerResult.Plan(it, recoveredFromText = true) }
+
         // A reply is a plan when it starts with '{', or when the plan is all there is: models often wrap
         // it in a ```json fence, which the prompt forbids but which is still an unambiguous plan.
         // A plan after other prose is conversation (the model chatted and hallucinated a plan), and the
@@ -100,8 +116,11 @@ class AgentPlanner(
         val planOnly = raw.trimStart().startsWith("{") || (prose.isBlank() && raw.contains('{'))
         if (!planOnly) return PlannerResult.ConversationalResponse(prose)
 
+        // A plan cut off by the token limit never closes. Showing it would show raw JSON.
         val jsonBlock = extractFirstJsonBlock(raw)
-            ?: return PlannerResult.ConversationalResponse(raw.trim())
+            ?: return PlannerResult.ConversationalResponse(
+                if (planKeys.containsMatchIn(raw)) unreadablePlanMessage() else raw.trim(),
+            )
 
         return runCatching {
             val plan = json.decodeFromJsonElement(ExecutionPlan.serializer(), normalizePlan(jsonBlock))
@@ -121,14 +140,25 @@ class AgentPlanner(
             // Something shaped like a plan that cannot be read is not an answer to show; any other JSON
             // the user may have asked for is.
             if (looksLikePlan(jsonBlock)) {
-                PlannerResult.ConversationalResponse(
-                    "I couldn't work out how to do that. Try rephrasing the request.",
-                )
+                PlannerResult.ConversationalResponse(unreadablePlanMessage())
             } else {
                 PlannerResult.ConversationalResponse(raw.trim())
             }
         }
     }
+
+    private fun toolIds(): Set<String> = toolRegistry.allTools().map { ToolCallText.normalise(it.id) }.toSet()
+
+    private val planKeys = Regex(""""(steps|tool)"\s*:""")
+
+    private fun unreadablePlanMessage(): String =
+        "I couldn't work out how to do that. Try rephrasing the request. The selected model may not support tools well; a larger model usually works better." + webOffHint()
+
+    /** Web tools exist but are switched off: a model that asked for a search is told where to enable it. */
+    private fun webOffHint(): String =
+        if (toolRegistry.allTools().any { it.id in WebToolIds.all && !it.availability.isAvailable() }) {
+            " Web search is turned off; you can enable it in Settings."
+        } else ""
 
     private fun looksLikePlan(block: String): Boolean =
         runCatching { json.parseToJsonElement(block).jsonObject.containsKey("steps") }.getOrDefault(false)
@@ -166,8 +196,7 @@ class AgentPlanner(
         } else {
             "I can't do that on this device. The actions available here are: $names."
         }
-        val webOff = toolRegistry.allTools().any { it.id in WebToolIds.all && !it.availability.isAvailable() }
-        return if (webOff) "$base Web search is turned off; you can enable it in Settings." else base
+        return base + webOffHint()
     }
 
     private fun webToolsAvailable(): Boolean =
@@ -180,12 +209,12 @@ class AgentPlanner(
     private fun buildFollowUpPrompt(request: PlannerRequest): String {
         val memoryBlock = if (request.memoryContext.isNotBlank()) "\nUser memory:\n${request.memoryContext}" else ""
         val dateContext = if (request.currentDateTime.isNotBlank()) "\nToday: ${request.currentDateTime}" else ""
-        val canFetch = request.allowTools && toolRegistry.get(WebToolIds.FETCH)?.availability?.isAvailable() == true
+        val canPlanMore = request.allowTools && webToolsAvailable()
 
-        val ending = if (canFetch) {
+        val ending = if (canPlanMore) {
             """Answer the user's request in plain text using these results. Be concise. For a list, use short lines and name the site each item came from. If the results do not contain the answer, say so plainly.
 
-Only if you truly need the full text of one page from the results, reply with ONLY this JSON instead, with no other text:
+Only if the results are not enough, reply with ONLY this JSON instead, with no other text. Use web.fetch with a url taken from the results to read one page, or web.search with a different query to search again:
 {"steps": [{"tool": "web.fetch", "arguments": {"url": "<url from the results>"}, "stepId": "step_1", "dependsOn": []}], "confidence": 0.9, "requiresConfirmation": false, "reasoningSummary": "read the page", "estimatedRisk": "LOW"}"""
         } else {
             """Answer the user's request in plain text using these results. Be concise. For a list, use short lines and name the site each item came from. If the results do not contain the answer, or a step failed or was declined by the user, say so plainly. Do not output JSON and do not ask to use tools."""
@@ -225,7 +254,7 @@ $ending
         val webRule = if (webToolsAvailable()) {
             """
 
-RULE 4 — WEB: User wants current information, a lookup, or something from a website, and web.search is listed → plan a web.search step (query in the user's words); to read a specific page use web.fetch with its full URL. You will then get the results and answer from them. Never invent tool ids: only the tools listed above exist."""
+RULE 4 — WEB: User wants current information, a lookup, or something from a website, and web.search is listed → plan a web.search step (query in the user's words); to read a specific page use web.fetch with its full URL. Search engines (google.com, bing.com, duckduckgo.com) cannot be read as pages: when the user says to look or search "on google.com", plan web.search with the words to look for, never web.fetch of the search engine. You will then get the results and answer from them. Never invent tool ids: only the tools listed above exist."""
         } else ""
 
         return """
@@ -255,6 +284,8 @@ JSON plan format (RULE 1 only — no text outside the JSON):
 
 Rules for arguments:
 - Use EXACT tool IDs from the list above
+- Write the plan as the JSON above, never as text such as tool_id {param: "value"} or tool_id("value")
+- Use as few steps as possible, usually one. Never repeat a step or add steps the user did not ask for
 - estimatedRisk must be: LOW, MEDIUM, HIGH, or CRITICAL
 - For dates: use YYYY-MM-DD format. Use the "Today" date above to convert relative days ("Thursday", "tomorrow") to an actual date
 - For times: use HH:MM (24h) format

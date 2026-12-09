@@ -21,7 +21,11 @@ data class PlannerRequest(
 )
 
 sealed interface PlannerResult {
-    data class Plan(val executionPlan: ExecutionPlan) : PlannerResult
+    /**
+     * [recoveredFromText] is true when the model did not answer in the JSON plan format and the plan was
+     * read out of its text instead. The plan is still run, but the user is told the model is unreliable.
+     */
+    data class Plan(val executionPlan: ExecutionPlan, val recoveredFromText: Boolean = false) : PlannerResult
     data class ConversationalResponse(val text: String) : PlannerResult
     data class Failure(val message: String) : PlannerResult
 }

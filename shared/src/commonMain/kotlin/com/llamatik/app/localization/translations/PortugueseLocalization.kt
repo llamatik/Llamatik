@@ -366,6 +366,8 @@ internal object PortugueseLocalization : Localization {
     override val webSearchTitle = "Pesquisa na web"
     override val webSearchDescription = "Permite que o assistente pesquise na internet e leia páginas web. O texto da pesquisa é enviado ao mecanismo de busca."
     override val webSearchEngine = "Mecanismo de busca"
+    override val webSearchSources = "Fontes"
+    override val agentModelFormatWarning = "Este modelo não suporta bem as ferramentas nem a pesquisa na web: não respondeu no formato esperado, por isso o pedido foi interpretado a partir do seu texto. O resultado pode estar errado. Um modelo maior costuma funcionar melhor."
     override val webSearchBraveKeyLabel = "Chave de API do Brave Search"
     override val webSearchBraveKeyHelp = "Sem chave, o DuckDuckGo é usado."
     override val webSearchConsentTitle = "Permitir acesso à web?"
