@@ -454,6 +454,8 @@ private fun RunLLMsPage(localization: com.llamatik.app.localization.Localization
     OnboardingTitle(text = localization.onboardingPromoTitle1)
     Spacer(modifier = Modifier.height(12.dp))
     OnboardingDescription(text = localization.onboardingRunLLMsDescription)
+    Spacer(modifier = Modifier.height(12.dp))
+    OnboardingTransparencyNotice(text = localization.onboardingTransparencyNotice)
     Spacer(modifier = Modifier.height(16.dp))
 }
 
@@ -717,6 +719,17 @@ private fun OnboardingDescription(text: String) {
         text = text,
         style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+        textAlign = TextAlign.Center
+    )
+}
+
+/** Short, low-key note that generated content is AI-generated (shown under the main description). */
+@Composable
+internal fun OnboardingTransparencyNotice(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.6f),
         textAlign = TextAlign.Center
     )
 }

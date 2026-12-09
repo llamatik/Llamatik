@@ -139,6 +139,14 @@ class LlamatikServerGuardTest {
         }
 
     @Test
+    fun `stream cancel reaches its route whatever the features and busy state`() =
+        withServer(LlamatikServerConfig(features = setOf(ServerFeature.VISION), isBusy = { true })) {
+            val r = client.post("/v1/stream/cancel") { header("X-Stream-Id", "never-existed") }
+            assertEquals(HttpStatusCode.NotFound, r.status)
+            assertEquals("Unknown stream", r.bodyAsText())
+        }
+
+    @Test
     fun `busy host answers 503 with Retry-After`() =
         withServer(LlamatikServerConfig(isBusy = { true })) {
             val r = client.post("/v1/generation/stream") {

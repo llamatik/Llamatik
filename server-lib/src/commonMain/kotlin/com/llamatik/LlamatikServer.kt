@@ -7,6 +7,7 @@ import com.llamatik.routes.pairingRoutes
 import com.llamatik.routes.serverCapabilitiesRoutes
 import com.llamatik.routes.stableDiffusionRoutes
 import com.llamatik.routes.statusRoutes
+import com.llamatik.routes.streamRoutes
 import com.llamatik.routes.whisperRoutes
 import com.llamatik.util.PathValidator
 import io.ktor.http.HttpHeaders
@@ -79,6 +80,7 @@ fun Route.llamatikInferenceRoutes() {
     whisperRoutes()
     stableDiffusionRoutes()
     multimodalRoutes()
+    streamRoutes()
 }
 
 private val ADMIN_SUFFIXES = listOf(

@@ -44,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.core.screen.Screen
 import cafe.adriel.voyager.koin.koinScreenModel
@@ -53,6 +54,7 @@ import com.llamatik.app.feature.debugmenu.viewmodel.DebugMenuViewModel
 import com.llamatik.app.feature.models.ModelsTabScreen
 import com.llamatik.app.feature.privacy.DiagnosticsConsentRepository
 import com.llamatik.app.feature.privacy.DiagnosticsSettingsRow
+import com.llamatik.app.feature.provenance.VisibleLabelSettingsRow
 import com.llamatik.app.feature.server.ServerConnectionRepository
 import com.llamatik.app.feature.server.ServerSettingsScreen
 import com.llamatik.app.feature.sharing.ShareDeviceRepository
@@ -69,6 +71,7 @@ import com.llamatik.app.ui.screens.AboutScreen
 import com.llamatik.app.ui.screens.OnboardingScreen
 import com.llamatik.app.ui.theme.LlamatikTheme
 import com.llamatik.app.ui.theme.Typography
+import com.russhwolf.settings.Settings
 import org.koin.mp.KoinPlatform
 
 class SettingsTabScreen : Screen {
@@ -152,6 +155,7 @@ class SettingsTabScreen : Screen {
                             .weight(1f)
                             .verticalScroll(rememberScrollState())
                     ) {
+                        SettingsSectionHeader(localization.settingsSectionAi)
                         if (onOpenModels != null) {
                             Spacer(Modifier.size(16.dp))
                             SettingsRow(
@@ -172,6 +176,70 @@ class SettingsTabScreen : Screen {
                             )
                         }
 
+                        Spacer(Modifier.size(16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = LlamatikIcons.Tools,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(text = localization.agentMode, style = Typography.get().bodyMedium)
+                                        IconButton(
+                                            onClick = { showAgentModeInfo.value = true },
+                                            modifier = Modifier.size(20.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = LlamatikIcons.Info,
+                                                contentDescription = localization.agentModeInfoTitle,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = localization.agentModeDescription,
+                                        style = Typography.get().labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = state.isAgentEnabled,
+                                onCheckedChange = { viewModel.onAgentEnabledChanged(it) },
+                                thumbContent = if (state.isAgentEnabled) {
+                                    {
+                                        Icon(
+                                            imageVector = LlamatikIcons.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(SwitchDefaults.IconSize)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+
+                        if (onOpenServerSettings != null || onOpenShareDevice != null) {
+                            SettingsSectionHeader(localization.settingsSectionConnectivity)
+                        }
                         if (onOpenServerSettings != null) {
                             Spacer(Modifier.size(16.dp))
                             SettingsRow(
@@ -198,6 +266,7 @@ class SettingsTabScreen : Screen {
                             )
                         }
 
+                        SettingsSectionHeader(localization.settingsSectionPreferences)
                         Spacer(Modifier.size(16.dp))
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
@@ -229,6 +298,18 @@ class SettingsTabScreen : Screen {
                             }
                         }
 
+                        Spacer(Modifier.size(16.dp))
+                        VisibleLabelSettingsRow(remember { KoinPlatform.getKoin().get<Settings>() })
+
+                        if (diagnosticsConsent.isSupported) {
+                            SettingsSectionHeader(localization.settingsSectionPrivacy)
+                            Spacer(Modifier.size(16.dp))
+                            DiagnosticsSettingsRow(diagnosticsConsent)
+                        }
+
+                        if (onShowOnboarding != null || onAbout != null) {
+                            SettingsSectionHeader(localization.settingsSectionHelp)
+                        }
                         if (onShowOnboarding != null) {
                             Spacer(Modifier.size(16.dp))
                             SettingsRow(
@@ -237,11 +318,6 @@ class SettingsTabScreen : Screen {
                                 buttonLabel = localization.open,
                                 onClick = onShowOnboarding
                             )
-                        }
-
-                        if (diagnosticsConsent.isSupported) {
-                            Spacer(Modifier.size(16.dp))
-                            DiagnosticsSettingsRow(diagnosticsConsent)
                         }
 
                         if (onAbout != null) {
@@ -253,70 +329,9 @@ class SettingsTabScreen : Screen {
                                 onClick = onAbout
                             )
                         }
-                    }
 
-                    // Agent Mode — pinned to the bottom of the screen
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = LlamatikIcons.Tools,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(text = localization.agentMode, style = Typography.get().bodyMedium)
-                                    IconButton(
-                                        onClick = { showAgentModeInfo.value = true },
-                                        modifier = Modifier.size(20.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = LlamatikIcons.Info,
-                                            contentDescription = localization.agentModeInfoTitle,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = localization.agentModeDescription,
-                                    style = Typography.get().labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = state.isAgentEnabled,
-                            onCheckedChange = { viewModel.onAgentEnabledChanged(it) },
-                            thumbContent = if (state.isAgentEnabled) {
-                                {
-                                    Icon(
-                                        imageVector = LlamatikIcons.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                                    )
-                                }
-                            } else {
-                                null
-                            }
-                        )
+                        Spacer(Modifier.size(46.dp))
                     }
-                    Spacer(Modifier.size(46.dp))
                 }
             }
         }
@@ -387,6 +402,16 @@ class SettingsTabScreen : Screen {
                 }
             )
         }
+    }
+
+    @Composable
+    private fun SettingsSectionHeader(title: String) {
+        Text(
+            text = title,
+            style = Typography.get().labelLarge.copy(fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)
+        )
     }
 
     @Composable

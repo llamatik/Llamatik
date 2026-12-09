@@ -55,11 +55,13 @@ import io.ktor.serialization.kotlinx.json.json
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.readUTF8Line
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlin.random.Random
@@ -292,38 +294,45 @@ class LlamatikServerClient(
         val streamId = newStreamId()
         var received = 0
         var failures = 0
-        while (true) {
-            val receivedBefore = received
-            try {
-                httpClient.preparePost("${config.baseUrl}$path") {
-                    header(STREAM_ID_HEADER, streamId)
-                    if (received > 0) header(LAST_EVENT_ID_HEADER, received.toString())
-                    setBody(body)
-                }.execute { response ->
-                    if (response.status == HttpStatusCode.Gone) throw StreamExpiredException("Stream expired on server")
-                    if (!response.status.isSuccess()) {
-                        throw RemoteInferenceException("Server responded ${response.status.value}")
+        try {
+            while (true) {
+                val receivedBefore = received
+                try {
+                    httpClient.preparePost("${config.baseUrl}$path") {
+                        header(STREAM_ID_HEADER, streamId)
+                        if (received > 0) header(LAST_EVENT_ID_HEADER, received.toString())
+                        setBody(body)
+                    }.execute { response ->
+                        if (response.status == HttpStatusCode.Gone) throw StreamExpiredException("Stream expired on server")
+                        if (!response.status.isSuccess()) {
+                            throw RemoteInferenceException("Server responded ${response.status.value}")
+                        }
+                        // A server without resume support would restart the generation from scratch.
+                        if (received > 0 && response.headers[STREAM_RESUME_HEADER] != "1") {
+                            throw StreamExpiredException("Server does not support resuming streams")
+                        }
+                        parseSse(response.bodyAsChannel()) { received = it }
                     }
-                    // A server without resume support would restart the generation from scratch.
-                    if (received > 0 && response.headers[STREAM_RESUME_HEADER] != "1") {
-                        throw StreamExpiredException("Server does not support resuming streams")
-                    }
-                    parseSse(response.bodyAsChannel()) { received = it }
+                    return@channelFlow
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: RemoteInferenceException) {
+                    throw e
+                } catch (e: StreamExpiredException) {
+                    throw e
+                } catch (e: Exception) {
+                    if (received > receivedBefore) failures = 0
+                    failures++
+                    if (failures > retryPolicy.maxAttempts) throw e
+                    Logger.w(e) { "Stream $path interrupted after $received events (retry $failures/${retryPolicy.maxAttempts})" }
+                    delay(retryPolicy.delayFor(failures))
                 }
-                return@channelFlow
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: RemoteInferenceException) {
-                throw e
-            } catch (e: StreamExpiredException) {
-                throw e
-            } catch (e: Exception) {
-                if (received > receivedBefore) failures = 0
-                failures++
-                if (failures > retryPolicy.maxAttempts) throw e
-                Logger.w(e) { "Stream $path interrupted after $received events (retry $failures/${retryPolicy.maxAttempts})" }
-                delay(retryPolicy.delayFor(failures))
             }
+        } catch (e: CancellationException) {
+            // The collector went away and will not resume, also while waiting to reconnect: stop the
+            // generation now instead of leaving the server waiting for a reconnect.
+            withContext(NonCancellable) { cancelStream(streamId) }
+            throw e
         }
     }
 
@@ -375,6 +384,21 @@ class LlamatikServerClient(
         if (!finished && isActive) throw StreamInterruptedException("Connection closed before generation finished")
     }
 
+    /** Best effort, and bounded so that a dead connection cannot hold up the cancellation. */
+    private suspend fun cancelStream(streamId: String) {
+        withTimeoutOrNull(STREAM_CANCEL_TIMEOUT_MS) {
+            try {
+                httpClient.post("${config.baseUrl}/stream/cancel") {
+                    header(STREAM_ID_HEADER, streamId)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Could not cancel stream on the server" }
+            }
+        }
+    }
+
     private fun newStreamId(): String =
         Random.nextLong().toULong().toString(16) + Random.nextLong().toULong().toString(16)
 
@@ -415,5 +439,6 @@ class StreamExpiredException(message: String) : Exception(message)
 class RemoteInferenceException(message: String) : Exception(message)
 
 internal const val STREAM_ID_HEADER = "X-Stream-Id"
+private const val STREAM_CANCEL_TIMEOUT_MS = 2_000L
 internal const val LAST_EVENT_ID_HEADER = "Last-Event-ID"
 internal const val STREAM_RESUME_HEADER = "X-Stream-Resume"

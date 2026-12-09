@@ -2,6 +2,7 @@ package com.llamatik.app.feature.privacy
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -53,12 +54,12 @@ fun DiagnosticsSettingsRow(repository: DiagnosticsConsentRepository) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).padding(end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Icon(
-                    imageVector = LlamatikIcons.Info,
+                    imageVector = LlamatikIcons.Analytics,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(24.dp),
@@ -88,7 +89,12 @@ fun DiagnosticsSettingsRow(repository: DiagnosticsConsentRepository) {
                 },
             )
         }
-        TextButton(onClick = { uriHandler.openUri(privacyPolicyUrl()) }) {
+        TextButton(
+            onClick = { uriHandler.openUri(privacyPolicyUrl()) },
+            // Align with the title text: 24dp icon + 12dp gap
+            modifier = Modifier.padding(start = 36.dp),
+            contentPadding = PaddingValues(0.dp),
+        ) {
             Text(text = localization.privacyPolicy, style = Typography.get().labelMedium)
         }
     }

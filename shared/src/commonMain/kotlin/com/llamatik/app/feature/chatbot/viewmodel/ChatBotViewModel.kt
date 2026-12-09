@@ -34,6 +34,7 @@ import com.llamatik.app.feature.news.NewsFeedDetailScreen
 import com.llamatik.app.feature.news.NewsFeedScreen
 import com.llamatik.app.feature.news.repositories.FeedItem
 import com.llamatik.app.feature.news.usecases.GetAllNewsUseCase
+import com.llamatik.app.feature.provenance.VisibleLabelPreference
 import com.llamatik.app.feature.reviews.ReviewRequestManager
 import com.llamatik.app.feature.server.ServerConnectionRepository
 import com.llamatik.app.feature.server.ServerHealth
@@ -42,6 +43,7 @@ import com.llamatik.app.localization.getLanguageCode
 import com.llamatik.app.localization.getLanguageName
 import com.llamatik.app.platform.AppDispatchersIO
 import com.llamatik.app.platform.AppStorage
+import com.llamatik.app.platform.ImageSaver
 import com.llamatik.app.platform.LlamatikTempFile
 import com.llamatik.app.platform.PlatformInfo
 import com.llamatik.app.platform.RootNavigatorRepository
@@ -61,6 +63,11 @@ import com.llamatik.core.platform.MultimodalCapabilities
 import com.llamatik.core.platform.SdProgress
 import com.llamatik.core.platform.StableDiffusionBridge
 import com.llamatik.core.platform.WhisperBridge
+import com.llamatik.core.provenance.ContentMimeType
+import com.llamatik.core.provenance.GeneratedContentExporter
+import com.llamatik.core.provenance.GeneratedContentProvenance
+import com.llamatik.core.provenance.GeneratedContentType
+import com.llamatik.core.provenance.VisibleLabel
 import com.llamatik.host.LoadedModels
 import com.llamatik.network.client.LlamatikServerClient
 import com.llamatik.network.client.StreamExpiredException
@@ -107,6 +114,9 @@ Be clear, honest, and concise. Always reply in the same language the user is wri
 """
 
 private const val PDF_RAG_STORE_PATH = "rag/pdf_rag_store.json"
+
+/** Ends a server stream the user stopped; handled like any other interruption of a cancelled request. */
+private class StreamStoppedException : Exception("Stopped by the user")
 enum class GenerationMode { TEXT, IMAGE, IMAGE_TO_IMAGE, VISION, VIDEO }
 const val COSINE_THRESHOLD = 0.15
 
@@ -1381,9 +1391,70 @@ class ChatBotViewModel(
         _state.value = _state.value.copy(selectedVideoForPlayback = null)
     }
 
-    fun onSaveVideo(frames: List<ByteArray>, width: Int, height: Int, fps: Int) {
+    /** The visible "AI GENERATED" badge text when the user turned it on in Settings, else null. */
+    private fun visibleLabelIfEnabled(): String? =
+        if (VisibleLabelPreference.isEnabled(settings)) VisibleLabel.DEFAULT_TEXT else null
+
+    private fun newProvenance(type: GeneratedContentType) = GeneratedContentProvenance(
+        contentType = type,
+        engine = "stable-diffusion.cpp",
+        modelName = _state.value.selectedStableDiffusionModelName,
+        generatedAt = System.now().toString(),
+    )
+
+    /**
+     * Encodes the generated image as PNG with AI-generated provenance metadata and saves it to
+     * the gallery. A provenance failure never blocks saving; it is logged without any content.
+     */
+    fun onSaveImage(message: ChatUiModel.Message) {
         screenModelScope.launch(AppDispatchersIO) {
-            val success = VideoSaver.saveVideo(frames, width, height, fps)
+            val provenance = message.provenance ?: newProvenance(GeneratedContentType.IMAGE)
+            val encoded = try {
+                val rgba = message.imageRgba
+                val png = message.imagePng
+                when {
+                    rgba != null && message.imageWidth != null && message.imageHeight != null ->
+                        GeneratedContentExporter.encodePng(
+                            rgba, message.imageWidth, message.imageHeight, provenance,
+                            visibleLabel = visibleLabelIfEnabled(),
+                        )
+                    png != null -> GeneratedContentExporter.apply(png, ContentMimeType.PNG, provenance)
+                    else -> null
+                }
+            } catch (t: Throwable) {
+                Logger.w { "Image encoding failed (${t::class.simpleName})" }
+                null
+            }
+            if (encoded == null) {
+                _sideEffects.trySend(ChatBotSideEffects.OnImageSaveFailed(localization.imageSaveError))
+                return@launch
+            }
+            if (!encoded.provenanceApplied) {
+                // Deliberately log only the error type: never prompts or pixel data.
+                Logger.w { "Image provenance not applied (${encoded.provenanceError?.let { it::class.simpleName }})" }
+            }
+            val success = ImageSaver.saveImage(encoded.bytes, encoded.mimeType)
+            _sideEffects.trySend(
+                if (success) ChatBotSideEffects.OnImageSaved(localization.imageSavedToGallery)
+                else ChatBotSideEffects.OnImageSaveFailed(localization.imageSaveError)
+            )
+        }
+    }
+
+    fun onSaveVideo(
+        frames: List<ByteArray>,
+        width: Int,
+        height: Int,
+        fps: Int,
+        provenance: GeneratedContentProvenance? = null,
+    ) {
+        screenModelScope.launch(AppDispatchersIO) {
+            val label = visibleLabelIfEnabled()
+            val outFrames = if (label == null) frames else frames.map { VisibleLabel.apply(it, width, height, label) }
+            val success = VideoSaver.saveVideo(
+                outFrames, width, height, fps,
+                provenance ?: newProvenance(GeneratedContentType.VIDEO),
+            )
             if (success) {
                 _sideEffects.trySend(ChatBotSideEffects.OnVideoSaved(localization.videoSavedToGallery))
             } else {
@@ -1438,6 +1509,7 @@ class ChatBotViewModel(
                     videoWidth = width,
                     videoHeight = height,
                     videoFps = fps,
+                    provenance = newProvenance(GeneratedContentType.VIDEO),
                 )
             }
         }
@@ -1485,6 +1557,7 @@ class ChatBotViewModel(
                     imageRgba = rgbaBytes,
                     imageWidth = width,
                     imageHeight = height,
+                    provenance = newProvenance(GeneratedContentType.IMAGE),
                 )
             }
         }
@@ -1501,6 +1574,7 @@ class ChatBotViewModel(
                     text = "",
                     imagePng = pngBytes,
                     imageFileName = fileName,
+                    provenance = newProvenance(GeneratedContentType.IMAGE),
                 )
             }
         }
@@ -2525,7 +2599,9 @@ class ChatBotViewModel(
                                     contextBlock = contextBlock,
                                     userPrompt = input,
                                 ).collect { chunk ->
-                                    if (activeRequestId != requestId) return@collect
+                                    // Stopped by the user: end the collection, which cancels the
+                                    // stream on the server instead of letting it generate to the end.
+                                    if (activeRequestId != requestId) throw StreamStoppedException()
                                     if (resetOnNextChunk) {
                                         acc.clear()
                                         resetOnNextChunk = false
@@ -3110,6 +3186,8 @@ data class ChatUiModel(
         val videoWidth: Int? = null,
         val videoHeight: Int? = null,
         val videoFps: Int? = null,
+        /** Set for generated images/videos; describes them as AI-generated. Never contains the prompt. */
+        val provenance: GeneratedContentProvenance? = null,
     ) {
         val isFromMe: Boolean get() = author.id == MY_ID
         val hasImage: Boolean get() = imagePng != null || imageRgba != null
@@ -3255,6 +3333,8 @@ sealed class ChatBotSideEffects {
     data class OnImportFailed(val message: String) : ChatBotSideEffects()
     data class OnVideoSaved(val message: String) : ChatBotSideEffects()
     data class OnVideoSaveFailed(val message: String) : ChatBotSideEffects()
+    data class OnImageSaved(val message: String) : ChatBotSideEffects()
+    data class OnImageSaveFailed(val message: String) : ChatBotSideEffects()
     data class OnServerGenerationFailed(val prompt: String, val mode: GenerationMode) : ChatBotSideEffects()
     /** Emitted when a server is connected but generation was silently routed locally. */
     data class OnServerRoutingSkipped(val reason: ServerRoutingSkipReason) : ChatBotSideEffects()
