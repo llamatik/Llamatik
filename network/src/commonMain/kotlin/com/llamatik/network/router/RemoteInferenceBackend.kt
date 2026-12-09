@@ -1,6 +1,7 @@
 package com.llamatik.network.router
 
 import com.llamatik.core.platform.GenStream
+import com.llamatik.core.platform.GenerationHandle
 import com.llamatik.core.platform.InferenceBackend
 import com.llamatik.network.client.LlamatikServerClient
 import kotlinx.coroutines.CancellationException
@@ -20,7 +21,15 @@ class RemoteInferenceBackend(
 ) : InferenceBackend {
 
     override fun generateStream(prompt: String, stream: GenStream) {
-        scope.launch {
+        startStream(prompt, stream)
+    }
+
+    /**
+     * Cancelling the handle closes the connection; [stream] then gets no further callbacks. The server
+     * keeps a resumable stream alive for a while after its client leaves and only then stops it.
+     */
+    override fun startStream(prompt: String, stream: GenStream): GenerationHandle {
+        val job = scope.launch {
             try {
                 client.streamGenerate(prompt).collect { token -> stream.onDelta(token) }
             } catch (e: CancellationException) {
@@ -31,5 +40,6 @@ class RemoteInferenceBackend(
             }
             stream.onComplete()
         }
+        return GenerationHandle { job.cancel() }
     }
 }
