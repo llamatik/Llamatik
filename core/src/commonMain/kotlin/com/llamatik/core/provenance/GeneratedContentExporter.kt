@@ -44,7 +44,7 @@ object GeneratedContentExporter {
     fun markTextForSharing(text: String, label: String = TextProvenance.DEFAULT_LABEL): String =
         TextProvenance.forSharing(text, label)
 
-    /** Adds provenance to already-encoded content (PNG, JPEG or MP4). */
+    /** Adds provenance to already-encoded content (PNG, JPEG, MP4 or WebM). */
     fun apply(
         encoded: ByteArray,
         mimeType: String,

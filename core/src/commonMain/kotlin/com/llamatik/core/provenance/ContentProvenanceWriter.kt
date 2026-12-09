@@ -23,10 +23,10 @@ interface ContentProvenanceWriter {
     ): Result<ByteArray>
 }
 
-/** PNG, JPEG and MP4 support, using XMP. WebP is intentionally unsupported. */
+/** PNG, JPEG and MP4 support using XMP, and WebM using a Matroska tag. WebP is unsupported. */
 object DefaultContentProvenanceWriter : ContentProvenanceWriter {
     override fun supports(mimeType: String): Boolean = when (mimeType.lowercase()) {
-        ContentMimeType.PNG, ContentMimeType.JPEG, "image/jpg", ContentMimeType.MP4 -> true
+        ContentMimeType.PNG, ContentMimeType.JPEG, "image/jpg", ContentMimeType.MP4, ContentMimeType.WEBM -> true
         else -> false
     }
 
@@ -40,6 +40,7 @@ object DefaultContentProvenanceWriter : ContentProvenanceWriter {
             ContentMimeType.PNG -> PngProvenance.insert(content, xmp)
             ContentMimeType.JPEG, "image/jpg" -> JpegProvenance.insert(content, xmp)
             ContentMimeType.MP4 -> Mp4Provenance.insert(content, xmp)
+            ContentMimeType.WEBM -> WebmProvenance.insert(content, xmp)
             else -> throw UnsupportedOperationException("Provenance not supported for $mimeType")
         }
     }
@@ -51,6 +52,7 @@ object ContentProvenanceReader {
         ContentMimeType.PNG -> PngProvenance.extract(content)
         ContentMimeType.JPEG, "image/jpg" -> JpegProvenance.extract(content)
         ContentMimeType.MP4 -> Mp4Provenance.extract(content)
+        ContentMimeType.WEBM -> WebmProvenance.extract(content)
         else -> null
     }
 

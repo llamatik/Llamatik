@@ -11,8 +11,8 @@ Llamatik produces AI-generated text, images and video. This document describes h
 | Copied text | **Copy** on an assistant message appends a disclosure line (`— AI generated`, localized) to prose. Plain text cannot carry XMP, so the marker is visible and easy to delete. Code, commands, JSON/XML, bare URLs and short one-line values are copied unchanged so they paste intact (a heuristic: `TextProvenance.looksLikeMachineText`). User messages are never changed. |
 | Agent clipboard and share | The agent's `clipboard.copy` copies **verbatim** (it is used for commands and snippets). `share.content` and the share action mark prose the same way as Copy. |
 | Info dialog | Tapping the **AI generated** label explains that responses are AI-generated and that saved images and videos include AI-generated metadata (model name and time, never the prompt). |
-| Saved images | The **Save image** action writes a PNG with embedded provenance metadata to the gallery (Android, iOS) or `~/Pictures/Llamatik` (Desktop). Web: not supported. |
-| Saved videos | Saved MP4 files carry the same provenance on Android, iOS and Desktop (`~/Movies/Llamatik`, H.264 via JCodec). On Web the video is recorded with the browser's MediaRecorder and downloaded: MP4 in Chrome/Safari (provenance embedded), WebM in Firefox (**no provenance**). |
+| Saved images | The **Save image** action writes a PNG with embedded provenance metadata to the gallery (Android, iOS) or `~/Pictures/Llamatik` (Desktop). On Web the PNG is downloaded through the browser, byte for byte. |
+| Saved videos | Saved MP4 files carry the same provenance on Android, iOS and Desktop (`~/Movies/Llamatik`, H.264 via JCodec). On Web the video is recorded with the browser's MediaRecorder and downloaded: MP4 in Chrome/Safari (XMP embedded), WebM in Firefox (a Matroska `Tags` element carrying the same XMP packet). |
 
 ### Visible label (optional)
 
@@ -42,7 +42,7 @@ Provenance is written locally, at the export boundary, as an XMP packet. It does
 | JPEG | Writer supported | XMP in an APP1 segment. The app does not currently export JPEG. |
 | MP4 | Yes | Top-level Adobe XMP `uuid` box appended after muxing |
 | WebP | **No** | Not supported; the writer reports a failure |
-| WebM | **No** | Web fallback when the browser cannot record MP4 (e.g. Firefox); saved without provenance |
+| WebM | Yes | Web fallback when the browser cannot record MP4 (e.g. Firefox). A Matroska `Tags` element appended at the end of the file holds a `llamatik:ai-generated` tag and the XMP packet as an `XMP` tag. Other tools may not display it the way they show XMP |
 | Others | **No** | |
 
 If embedding fails, the content is still saved unchanged. The failure is logged by error type only.

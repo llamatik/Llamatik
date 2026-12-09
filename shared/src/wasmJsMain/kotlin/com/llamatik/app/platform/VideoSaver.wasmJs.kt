@@ -14,7 +14,7 @@ import kotlin.js.Promise
 /**
  * Web: frames are drawn to a canvas and recorded with the browser's MediaRecorder, then downloaded.
  * MP4 where the browser can record it (Chrome, Safari), otherwise WebM (Firefox). Provenance is
- * embedded in MP4 only; WebM is saved without it.
+ * embedded in both: XMP in MP4, a Matroska tag in WebM.
  */
 @OptIn(ExperimentalEncodingApi::class)
 actual object VideoSaver {
@@ -36,8 +36,9 @@ actual object VideoSaver {
             }
             var bytes = Base64.decode(videoFinish().await<JsString>().toString())
             if (bytes.isEmpty()) return false
-            if (provenance != null && mime.startsWith("video/mp4")) {
-                val result = GeneratedContentExporter.apply(bytes, ContentMimeType.MP4, provenance)
+            if (provenance != null) {
+                val type = if (mime.startsWith("video/mp4")) ContentMimeType.MP4 else ContentMimeType.WEBM
+                val result = GeneratedContentExporter.apply(bytes, type, provenance)
                 if (result.provenanceApplied) bytes = result.bytes
             }
             val ext = if (mime.startsWith("video/mp4")) "mp4" else "webm"

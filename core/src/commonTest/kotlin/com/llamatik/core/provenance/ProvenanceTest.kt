@@ -166,4 +166,49 @@ class ProvenanceTest {
         val src = ByteArray(8 * 8 * 4) { 0x40 }
         assertTrue(VisibleLabel.apply(src, 8, 8).contentEquals(src))
     }
+
+    private fun ebmlHeader(): ByteArray {
+        val body = byteArrayOf(0x42, 0x82.toByte(), 0x84.toByte()) + "webm".encodeToByteArray()
+        return byteArrayOf(0x1A, 0x45, 0xDF.toByte(), 0xA3.toByte(), (0x80 or body.size).toByte()) + body
+    }
+
+    private val segmentId = byteArrayOf(0x18, 0x53, 0x80.toByte(), 0x67)
+    private val cluster = byteArrayOf(0x1F, 0x43, 0xB6.toByte(), 0x75, 0x86.toByte(), 1, 2, 3, 4, 5, 6)
+    private val videoProv = GeneratedContentProvenance(GeneratedContentType.VIDEO, engine = "stable-diffusion.cpp", modelName = "m")
+
+    @Test
+    fun webmWithUnknownSizeSegmentGetsTagsAndReadsBack() {
+        val unknown = byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+        val webm = ebmlHeader() + segmentId + unknown + cluster
+        val out = GeneratedContentExporter.apply(webm, ContentMimeType.WEBM, videoProv)
+        assertTrue(out.provenanceApplied, out.provenanceError?.toString())
+        assertTrue(ContentProvenanceReader.isAiGenerated(out.bytes, ContentMimeType.WEBM))
+        // original bytes untouched, tags appended
+        assertTrue(out.bytes.copyOfRange(0, webm.size).contentEquals(webm))
+        assertTrue(out.bytes.size > webm.size)
+    }
+
+    @Test
+    fun webmWithKnownSizeSegmentHasItsSizeUpdated() {
+        val size = byteArrayOf(0x01, 0, 0, 0, 0, 0, 0, cluster.size.toByte()) // 8-byte size field, as muxers write
+        val webm = ebmlHeader() + segmentId + size + cluster
+        val out = GeneratedContentExporter.apply(webm, ContentMimeType.WEBM, videoProv)
+        assertTrue(out.provenanceApplied, out.provenanceError?.toString())
+        val sizeAt = ebmlHeader().size + 4
+        var newSize = 0L
+        for (i in 1..7) newSize = (newSize shl 8) or (out.bytes[sizeAt + i].toLong() and 0xFF)
+        assertEquals((out.bytes.size - sizeAt - 8).toLong(), newSize)
+        assertTrue(ContentProvenanceReader.isAiGenerated(out.bytes, ContentMimeType.WEBM))
+    }
+
+    @Test
+    fun webmIsNeverMarkedTwiceAndRejectsGarbage() {
+        val unknown = byteArrayOf(0x01, 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte(), 0xFF.toByte())
+        val once = GeneratedContentExporter.apply(ebmlHeader() + segmentId + unknown + cluster, ContentMimeType.WEBM, videoProv).bytes
+        val twice = GeneratedContentExporter.apply(once, ContentMimeType.WEBM, videoProv)
+        assertTrue(once.contentEquals(twice.bytes))
+        val bad = GeneratedContentExporter.apply(ByteArray(64) { 1 }, ContentMimeType.WEBM, videoProv)
+        assertTrue(!bad.provenanceApplied)
+        assertFalse(ContentProvenanceReader.isAiGenerated(ebmlHeader() + segmentId + unknown + cluster, ContentMimeType.WEBM))
+    }
 }

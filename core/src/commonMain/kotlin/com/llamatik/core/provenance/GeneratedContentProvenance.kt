@@ -41,4 +41,5 @@ object ContentMimeType {
     const val PNG = "image/png"
     const val JPEG = "image/jpeg"
     const val MP4 = "video/mp4"
+    const val WEBM = "video/webm"
 }
