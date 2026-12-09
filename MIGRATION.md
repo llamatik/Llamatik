@@ -161,6 +161,24 @@ val labels = PromptRenderer.Labels(/* localised strings */)
 ChatRunner.stream(session, system, contexts, messages, template, labels = labels) { ... }
 ```
 
+### `Assistant` stores generated images as PNG, not raw RGBA
+
+`Assistant.generateImage`, `imageToImage` and `generateImageWithControl` now put the result in
+`ConversationMessage.imagePng`, a PNG that already carries AI-generated metadata (EU AI Act
+Article 50 marking). `imageRgba` is `null` for these messages; `imageWidth` / `imageHeight` are still set.
+
+```kotlin
+// Before
+val rgba = message.imageRgba          // raw pixels
+// After
+val png = message.imagePng            // PNG with provenance; decode it for display
+val export = message.imageForExport() // same PNG, ready to save or share
+```
+
+To use the image as input for `imageToImage` or ControlNet, pass `imagePng` as the encoded bytes.
+Set `assistant.visibleAiLabel = true` before generating to also draw a visible "AI GENERATED" badge.
+See [PROVENANCE.md](PROVENANCE.md).
+
 ---
 
 ## Agent Framework (2.0 New)
