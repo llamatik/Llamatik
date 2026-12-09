@@ -13,16 +13,25 @@
 
 static std::mutex g_mu;
 static whisper_context* g_ctx = nullptr;
+static std::string g_model_path;  // path of the model in g_ctx
 
 int whisper_stt_init(const char* model_path) {
     std::lock_guard<std::mutex> lock(g_mu);
-    if (g_ctx) return 1;
+    if (!model_path) return 0;
+    if (g_ctx && g_model_path == model_path) return 1;
 
     whisper_context_params cparams = whisper_context_default_params();
     // Keep defaults; you can customize later (GPU/Metal/etc)
 
-    g_ctx = whisper_init_from_file_with_params(model_path, cparams);
-    return g_ctx ? 1 : 0;
+    // A call with another path switches models. The current model is freed only once the new one has
+    // loaded, so a failed load keeps it.
+    whisper_context* new_ctx = whisper_init_from_file_with_params(model_path, cparams);
+    if (!new_ctx) return 0;
+
+    if (g_ctx) whisper_free(g_ctx);
+    g_ctx = new_ctx;
+    g_model_path = model_path;
+    return 1;
 }
 
 // Minimal WAV loader: only PCM16 mono 16kHz
@@ -260,6 +269,7 @@ void whisper_stt_release(void) {
         whisper_free(g_ctx);
         g_ctx = nullptr;
     }
+    g_model_path.clear();
 }
 
 void whisper_stt_free_string(char* p) {
