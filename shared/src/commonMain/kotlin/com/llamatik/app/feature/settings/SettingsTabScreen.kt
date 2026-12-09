@@ -154,6 +154,7 @@ class SettingsTabScreen : Screen {
                             .weight(1f)
                             .verticalScroll(rememberScrollState())
                     ) {
+                        SettingsSectionHeader(localization.settingsSectionAi)
                         if (onOpenModels != null) {
                             Spacer(Modifier.size(16.dp))
                             SettingsRow(
@@ -172,81 +173,6 @@ class SettingsTabScreen : Screen {
                                 buttonLabel = localization.configure,
                                 onClick = onOpenModelSettings
                             )
-                        }
-
-                        if (onOpenServerSettings != null) {
-                            Spacer(Modifier.size(16.dp))
-                            SettingsRow(
-                                icon = LlamatikIcons.Server,
-                                label = localization.serverConnectionSettings,
-                                subtitle = activeServer?.let {
-                                    val address = "${it.host}:${it.port}"
-                                    val target = if (it.name.isBlank() || it.name == it.host) address else "${it.name} ($address)"
-                                    "${localization.serverConnected} · $target"
-                                },
-                                buttonLabel = localization.configure,
-                                onClick = onOpenServerSettings
-                            )
-                        }
-
-                        if (onOpenShareDevice != null) {
-                            Spacer(Modifier.size(16.dp))
-                            SettingsRow(
-                                icon = LlamatikIcons.Share,
-                                label = localization.shareDeviceTitle,
-                                subtitle = sharingStatus.subtitle(localization),
-                                buttonLabel = localization.configure,
-                                onClick = onOpenShareDevice
-                            )
-                        }
-
-                        Spacer(Modifier.size(16.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(12.dp)
-                            ) {
-                                Icon(
-                                    imageVector = LlamatikIcons.Language,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Column {
-                                    Text(text = localization.language, style = Typography.get().bodyMedium)
-                                    Text(
-                                        text = state.currentLanguage.displayName,
-                                        style = Typography.get().labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                    )
-                                }
-                            }
-
-                            Button(onClick = { showLanguagePicker.value = true }) {
-                                Text(text = localization.change)
-                            }
-                        }
-
-                        if (onShowOnboarding != null) {
-                            Spacer(Modifier.size(16.dp))
-                            SettingsRow(
-                                icon = LlamatikIcons.Boarding,
-                                label = localization.onboarding,
-                                buttonLabel = localization.open,
-                                onClick = onShowOnboarding
-                            )
-                        }
-
-                        Spacer(Modifier.size(16.dp))
-                        VisibleLabelSettingsRow(remember { KoinPlatform.getKoin().get<Settings>() })
-
-                        if (diagnosticsConsent.isSupported) {
-                            Spacer(Modifier.size(16.dp))
-                            DiagnosticsSettingsRow(diagnosticsConsent)
                         }
 
                         Spacer(Modifier.size(16.dp))
@@ -307,6 +233,89 @@ class SettingsTabScreen : Screen {
                                 } else {
                                     null
                                 }
+                            )
+                        }
+
+                        if (onOpenServerSettings != null || onOpenShareDevice != null) {
+                            SettingsSectionHeader(localization.settingsSectionConnectivity)
+                        }
+                        if (onOpenServerSettings != null) {
+                            Spacer(Modifier.size(16.dp))
+                            SettingsRow(
+                                icon = LlamatikIcons.Server,
+                                label = localization.serverConnectionSettings,
+                                subtitle = activeServer?.let {
+                                    val address = "${it.host}:${it.port}"
+                                    val target = if (it.name.isBlank() || it.name == it.host) address else "${it.name} ($address)"
+                                    "${localization.serverConnected} · $target"
+                                },
+                                buttonLabel = localization.configure,
+                                onClick = onOpenServerSettings
+                            )
+                        }
+
+                        if (onOpenShareDevice != null) {
+                            Spacer(Modifier.size(16.dp))
+                            SettingsRow(
+                                icon = LlamatikIcons.Share,
+                                label = localization.shareDeviceTitle,
+                                subtitle = sharingStatus.subtitle(localization),
+                                buttonLabel = localization.configure,
+                                onClick = onOpenShareDevice
+                            )
+                        }
+
+                        SettingsSectionHeader(localization.settingsSectionPreferences)
+                        Spacer(Modifier.size(16.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Icon(
+                                    imageVector = LlamatikIcons.Language,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Column {
+                                    Text(text = localization.language, style = Typography.get().bodyMedium)
+                                    Text(
+                                        text = state.currentLanguage.displayName,
+                                        style = Typography.get().labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    )
+                                }
+                            }
+
+                            Button(onClick = { showLanguagePicker.value = true }) {
+                                Text(text = localization.change)
+                            }
+                        }
+
+                        Spacer(Modifier.size(16.dp))
+                        VisibleLabelSettingsRow(remember { KoinPlatform.getKoin().get<Settings>() })
+
+                        if (diagnosticsConsent.isSupported) {
+                            SettingsSectionHeader(localization.settingsSectionPrivacy)
+                            Spacer(Modifier.size(16.dp))
+                            DiagnosticsSettingsRow(diagnosticsConsent)
+                        }
+
+                        if (onShowOnboarding != null || onAbout != null) {
+                            SettingsSectionHeader(localization.settingsSectionHelp)
+                        }
+                        if (onShowOnboarding != null) {
+                            Spacer(Modifier.size(16.dp))
+                            SettingsRow(
+                                icon = LlamatikIcons.Boarding,
+                                label = localization.onboarding,
+                                buttonLabel = localization.open,
+                                onClick = onShowOnboarding
                             )
                         }
 
@@ -392,6 +401,16 @@ class SettingsTabScreen : Screen {
                 }
             )
         }
+    }
+
+    @Composable
+    private fun SettingsSectionHeader(title: String) {
+        Text(
+            text = title,
+            style = Typography.get().labelLarge,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 24.dp)
+        )
     }
 
     @Composable

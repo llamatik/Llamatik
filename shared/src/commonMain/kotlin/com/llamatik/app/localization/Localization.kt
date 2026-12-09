@@ -205,6 +205,11 @@ interface Localization {
     val agentModeDescription: String
     val agentModeInfoTitle: String
     val agentModeInfoMessage: String
+    val settingsSectionAi: String
+    val settingsSectionConnectivity: String
+    val settingsSectionPreferences: String
+    val settingsSectionPrivacy: String
+    val settingsSectionHelp: String
     val gotIt: String
     val removeAllDownloadedModels: String
     val clearCachedModelsDialogTitle: String
