@@ -249,6 +249,67 @@ class SettingsTabScreen : Screen {
                             DiagnosticsSettingsRow(diagnosticsConsent)
                         }
 
+                        Spacer(Modifier.size(16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = LlamatikIcons.Tools,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(text = localization.agentMode, style = Typography.get().bodyMedium)
+                                        IconButton(
+                                            onClick = { showAgentModeInfo.value = true },
+                                            modifier = Modifier.size(20.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = LlamatikIcons.Info,
+                                                contentDescription = localization.agentModeInfoTitle,
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = localization.agentModeDescription,
+                                        style = Typography.get().labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    )
+                                }
+                            }
+                            Switch(
+                                checked = state.isAgentEnabled,
+                                onCheckedChange = { viewModel.onAgentEnabledChanged(it) },
+                                thumbContent = if (state.isAgentEnabled) {
+                                    {
+                                        Icon(
+                                            imageVector = LlamatikIcons.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(SwitchDefaults.IconSize)
+                                        )
+                                    }
+                                } else {
+                                    null
+                                }
+                            )
+                        }
+
                         if (onAbout != null) {
                             Spacer(Modifier.size(16.dp))
                             SettingsRow(
@@ -258,70 +319,9 @@ class SettingsTabScreen : Screen {
                                 onClick = onAbout
                             )
                         }
-                    }
 
-                    // Agent Mode — pinned to the bottom of the screen
-                    HorizontalDivider()
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.weight(1f)
-                        ) {
-                            Icon(
-                                imageVector = LlamatikIcons.Tools,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(24.dp)
-                            )
-                            Column {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    Text(text = localization.agentMode, style = Typography.get().bodyMedium)
-                                    IconButton(
-                                        onClick = { showAgentModeInfo.value = true },
-                                        modifier = Modifier.size(20.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = LlamatikIcons.Info,
-                                            contentDescription = localization.agentModeInfoTitle,
-                                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    }
-                                }
-                                Text(
-                                    text = localization.agentModeDescription,
-                                    style = Typography.get().labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
-                            }
-                        }
-                        Switch(
-                            checked = state.isAgentEnabled,
-                            onCheckedChange = { viewModel.onAgentEnabledChanged(it) },
-                            thumbContent = if (state.isAgentEnabled) {
-                                {
-                                    Icon(
-                                        imageVector = LlamatikIcons.Check,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(SwitchDefaults.IconSize)
-                                    )
-                                }
-                            } else {
-                                null
-                            }
-                        )
+                        Spacer(Modifier.size(46.dp))
                     }
-                    Spacer(Modifier.size(46.dp))
                 }
             }
         }
