@@ -1,6 +1,7 @@
 package com.llamatik.sdk.agent.runtime
 
 import co.touchlab.kermit.Logger
+import com.llamatik.core.platform.InferenceBackend
 import com.llamatik.sdk.agent.audit.AgentAuditRepository
 import com.llamatik.sdk.agent.capability.PlatformCapabilityProvider
 import com.llamatik.sdk.agent.companion.CompanionProfile
@@ -16,9 +17,11 @@ import com.llamatik.sdk.agent.registry.ActionRegistry
 import com.llamatik.sdk.agent.registry.CapabilityRegistry
 import com.llamatik.sdk.agent.registry.ToolRegistry
 import com.llamatik.sdk.agent.registry.WorkflowRegistry
+import com.llamatik.sdk.agent.web.WebToolIds
 import com.llamatik.sdk.chat.ChatMessage
 import com.llamatik.sdk.chat.ChatRunner
 import com.llamatik.sdk.chat.Gemma3
+import kotlinx.coroutines.channels.ProducerScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.datetime.TimeZone
@@ -50,6 +53,7 @@ class AgentRuntime private constructor(
     private val executionEngine: AgentExecutionEngine,
     private val activeProfile: CompanionProfile,
     private val platformId: String,
+    private val backend: InferenceBackend? = null,
 ) {
     @OptIn(ExperimentalTime::class)
     fun processMessage(
@@ -92,52 +96,99 @@ class AgentRuntime private constructor(
             trySend(AgentRuntimeEvent.ResponseDelta(delta))
         }
 
-        when (plannerResult) {
-            is PlannerResult.ConversationalResponse -> {
-                // Tokens were already delivered via ResponseDelta; signal completion.
-                send(AgentRuntimeEvent.ConversationalResponse(plannerResult.text))
-                return@channelFlow
-            }
-            is PlannerResult.Failure -> {
-                send(AgentRuntimeEvent.Failed(plannerResult.message))
-                return@channelFlow
-            }
-            is PlannerResult.Plan -> {
-                val plan = plannerResult.executionPlan
-                send(AgentRuntimeEvent.PlanReady(plan))
+        var result: PlannerResult = plannerResult
+        // Results of web tools, fed back so the model can answer from them.
+        val observations = mutableListOf<String>()
+        var rounds = 0
 
-                val executionResults = mutableListOf<ExecutionResult>()
-                val stepOutputs = mutableMapOf<String, String>()
-
-                for (step in plan.steps) {
-                    // Check dependency outputs
-                    val depsReady = step.dependsOn.all { dep ->
-                        stepOutputs[dep] != null
-                    }
-                    if (!depsReady) {
-                        Logger.w("AgentRuntime: step '${step.stepId}' skipped — missing dependency outputs")
-                        continue
-                    }
-
-                    val toolDisplayName = toolRegistry.get(step.toolId)?.displayName ?: step.toolId
-                    send(AgentRuntimeEvent.Executing(step.stepId, step.toolId, toolDisplayName))
-                    val result = executionEngine.execute(step, sessionId)
-                    executionResults += result
-                    if (result.status == ExecutionStatus.SUCCEEDED) {
-                        stepOutputs[step.stepId] = result.outputSummary
-                    }
-                    send(AgentRuntimeEvent.StepCompleted(result))
+        while (true) {
+            when (val current = result) {
+                is PlannerResult.ConversationalResponse -> {
+                    // Tokens were already delivered via ResponseDelta; signal completion.
+                    send(AgentRuntimeEvent.ConversationalResponse(current.text))
+                    return@channelFlow
                 }
+                is PlannerResult.Failure -> {
+                    send(AgentRuntimeEvent.Failed(current.message))
+                    return@channelFlow
+                }
+                is PlannerResult.Plan -> {
+                    if (rounds >= MAX_OBSERVATION_ROUNDS) {
+                        // The model kept planning when it had to answer.
+                        send(AgentRuntimeEvent.ConversationalResponse(NO_ANSWER_MESSAGE))
+                        return@channelFlow
+                    }
+                    val plan = current.executionPlan
+                    send(AgentRuntimeEvent.PlanReady(plan))
+                    val executionResults = executePlan(plan, sessionId)
 
-                // Ask LLM to generate natural-language response
-                send(AgentRuntimeEvent.GeneratingResponse)
-                val finalResponse = generateFinalResponse(
-                    userMessage = userMessage,
-                    conversationHistory = ctx.conversationHistory,
-                    executionResults = executionResults,
-                    companionProfile = activeProfile,
-                )
-                send(AgentRuntimeEvent.Completed(finalResponse, executionResults))
+                    val observed = executionResults.filter { it.toolId in WebToolIds.all }
+                    if (observed.isEmpty()) {
+                        // Ask LLM to generate natural-language response
+                        send(AgentRuntimeEvent.GeneratingResponse)
+                        val finalResponse = generateFinalResponse(
+                            userMessage = userMessage,
+                            conversationHistory = ctx.conversationHistory,
+                            executionResults = executionResults,
+                            companionProfile = activeProfile,
+                        )
+                        send(AgentRuntimeEvent.Completed(finalResponse, executionResults))
+                        return@channelFlow
+                    }
+
+                    rounds++
+                    observations += observationText(plan, executionResults)
+                    send(AgentRuntimeEvent.GeneratingResponse)
+                    result = planner.plan(
+                        plannerRequest.copy(
+                            observations = observations.takeLast(MAX_OBSERVATIONS_KEPT).joinToString("\n\n---\n\n"),
+                            // The last round must answer; earlier ones may still read one page.
+                            allowTools = rounds < MAX_OBSERVATION_ROUNDS,
+                        ),
+                    ) { delta -> trySend(AgentRuntimeEvent.ResponseDelta(delta)) }
+                }
+            }
+        }
+    }
+
+    private suspend fun ProducerScope<AgentRuntimeEvent>.executePlan(
+        plan: ExecutionPlan,
+        sessionId: String,
+    ): List<ExecutionResult> {
+        val executionResults = mutableListOf<ExecutionResult>()
+        val stepOutputs = mutableMapOf<String, String>()
+
+        for (step in plan.steps) {
+            // Check dependency outputs
+            val depsReady = step.dependsOn.all { dep -> stepOutputs[dep] != null }
+            if (!depsReady) {
+                Logger.w("AgentRuntime: step '${step.stepId}' skipped — missing dependency outputs")
+                continue
+            }
+
+            val toolDisplayName = toolRegistry.get(step.toolId)?.displayName ?: step.toolId
+            send(AgentRuntimeEvent.Executing(step.stepId, step.toolId, toolDisplayName))
+            val result = executionEngine.execute(step, sessionId)
+            executionResults += result
+            if (result.status == ExecutionStatus.SUCCEEDED) {
+                stepOutputs[step.stepId] = result.outputSummary
+            }
+            send(AgentRuntimeEvent.StepCompleted(result))
+        }
+        return executionResults
+    }
+
+    /** What the model is told about one round of tool results. Web text is capped to fit small contexts. */
+    private fun observationText(plan: ExecutionPlan, results: List<ExecutionResult>): String {
+        val stepsById = plan.steps.associateBy { it.stepId }
+        return results.joinToString("\n\n") { result ->
+            val args = stepsById[result.stepId]?.arguments.orEmpty()
+                .entries.joinToString(", ") { (k, v) -> "$k=$v" }
+            val header = "${result.toolId}($args)"
+            when (result.status) {
+                ExecutionStatus.SUCCEEDED -> "$header:\n${result.outputSummary.take(MAX_OBSERVATION_CHARS)}"
+                ExecutionStatus.DENIED -> "$header: the user declined web access, so nothing was looked up."
+                else -> "$header failed: ${result.errorMessage ?: result.status.name}"
             }
         }
     }
@@ -174,6 +225,7 @@ One sentence:"""
             messages = conversationHistory.takeLast(2),
             template = Gemma3,
             maxTokens = 80,
+            backend = backend,
             onDelta = { acc.append(it) },
             onComplete = {},
             onError = {},
@@ -195,6 +247,7 @@ One sentence:"""
         private var companionProfile: CompanionProfile = CompanionProfiles.Assistant
         private var platformId: String = "unknown"
         private var capabilityProvider: PlatformCapabilityProvider? = null
+        private var backend: InferenceBackend? = null
 
         fun toolRegistry(registry: ToolRegistry) = apply { toolRegistry = registry }
         fun actionRegistry(registry: ActionRegistry) = apply { actionRegistry = registry }
@@ -208,6 +261,9 @@ One sentence:"""
         fun companionProfile(profile: CompanionProfile) = apply { companionProfile = profile }
         fun platformId(id: String) = apply { platformId = id }
         fun capabilityProvider(provider: PlatformCapabilityProvider) = apply { capabilityProvider = provider }
+
+        /** Test hook: generate with this backend instead of the loaded model. */
+        internal fun backend(value: InferenceBackend?) = apply { backend = value }
 
         fun build(): AgentRuntime {
             val pm = permissionManager ?: throw IllegalStateException("PermissionManager is required")
@@ -225,7 +281,7 @@ One sentence:"""
                 auditRepository = audit,
                 platformId = platformId,
             )
-            val planner = AgentPlanner(toolRegistry)
+            val planner = AgentPlanner(toolRegistry, backend)
 
             return AgentRuntime(
                 toolRegistry = toolRegistry,
@@ -239,7 +295,16 @@ One sentence:"""
                 executionEngine = engine,
                 activeProfile = companionProfile,
                 platformId = platformId,
+                backend = backend,
             )
         }
+    }
+
+    private companion object {
+        /** Rounds of "run web tools, read the results" before the model must answer. */
+        const val MAX_OBSERVATION_ROUNDS = 2
+        const val MAX_OBSERVATIONS_KEPT = 2
+        const val MAX_OBSERVATION_CHARS = 3_500
+        const val NO_ANSWER_MESSAGE = "I couldn't put together an answer from the results."
     }
 }

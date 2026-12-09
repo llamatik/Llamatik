@@ -367,6 +367,22 @@ internal object RussianLocalization : Localization {
     override val shareDeviceRequests = "Обработано запросов"
     override val shareDeviceActiveRequests = "Активных сейчас"
     override val shareDeviceSpeed = "Скорость"
+    override val webSearchTitle = "Поиск в интернете"
+    override val webSearchDescription = "Позволяет ассистенту искать в интернете и читать веб-страницы. Текст запроса отправляется поисковой системе."
+    override val webSearchEngine = "Поисковая система"
+    override val webSearchBraveKeyLabel = "Ключ API Brave Search"
+    override val webSearchBraveKeyHelp = "Без ключа используется DuckDuckGo."
+    override val webSearchConsentTitle = "Разрешить доступ в интернет?"
+    override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "Ассистент хочет найти в интернете «$detail».\n\nТекст запроса будет отправлен в $destination."
+        } else {
+            "Ассистент хочет прочитать эту страницу:\n$detail\n\nУстройство подключится к $destination, чтобы загрузить её."
+        }
+    override val webSearchConsentPrivacy = "Это использует интернет, поэтому работа уже не полностью локальная. Поисковая система и задействованные сайты могут видеть IP-адрес и то, что запрашивается. Отправляется только текст запроса или адрес страницы, но никогда история чата или файлы. Веб-страницы могут содержать ошибки или пытаться ввести ассистента в заблуждение."
+    override val webSearchConsentAllowAlways = "Всегда разрешать"
+    override val webSearchConsentAllowOnce = "Только сейчас"
+    override val webSearchConsentDeny = "Не разрешать"
     override val shareDevicePendingTitle = "Разрешить это устройство?"
     override val shareDevicePendingMessage = "хочет использовать модели этого устройства."
     override val shareDeviceAllow = "Разрешить"

@@ -367,6 +367,22 @@ Le tue priorità:
     override val shareDeviceRequests = "Richieste elaborate"
     override val shareDeviceActiveRequests = "Attive ora"
     override val shareDeviceSpeed = "Velocità"
+    override val webSearchTitle = "Ricerca web"
+    override val webSearchDescription = "Consente all'assistente di cercare su internet e leggere pagine web. Il testo della ricerca viene inviato al motore di ricerca."
+    override val webSearchEngine = "Motore di ricerca"
+    override val webSearchBraveKeyLabel = "Chiave API di Brave Search"
+    override val webSearchBraveKeyHelp = "Senza chiave viene usato DuckDuckGo."
+    override val webSearchConsentTitle = "Consentire l'accesso al web?"
+    override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "L'assistente vuole cercare «$detail» sul web.\n\nIl testo della ricerca verrà inviato a $destination."
+        } else {
+            "L'assistente vuole leggere questa pagina:\n$detail\n\nIl dispositivo si collegherà a $destination per scaricarla."
+        }
+    override val webSearchConsentPrivacy = "Questo usa internet, quindi non è più completamente locale. Il motore di ricerca e i siti coinvolti possono vedere l'indirizzo IP e ciò che viene richiesto. Vengono inviati solo il testo della ricerca o l'indirizzo della pagina, mai la cronologia della chat né i file. Le pagine web possono essere errate o tentare di ingannare l'assistente."
+    override val webSearchConsentAllowAlways = "Consenti sempre"
+    override val webSearchConsentAllowOnce = "Solo questa volta"
+    override val webSearchConsentDeny = "Non consentire"
     override val shareDevicePendingTitle = "Consentire questo dispositivo?"
     override val shareDevicePendingMessage = "vuole usare i modelli di questo dispositivo."
     override val shareDeviceAllow = "Consenti"

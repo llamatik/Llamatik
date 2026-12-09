@@ -361,6 +361,26 @@ interface Localization {
     val shareDeviceRequests: String get() = "Requests served"
     val shareDeviceActiveRequests: String get() = "Active now"
     val shareDeviceSpeed: String get() = "Speed"
+
+    // Agent web search (opt-in). English defaults; translations override.
+    val webSearchTitle: String get() = "Web search"
+    val webSearchDescription: String get() = "Lets the assistant search the internet and read web pages. Search text is sent to the search engine."
+    val webSearchEngine: String get() = "Search engine"
+    val webSearchDuckDuckGo: String get() = "DuckDuckGo"
+    val webSearchBrave: String get() = "Brave Search"
+    val webSearchBraveKeyLabel: String get() = "Brave Search API key"
+    val webSearchBraveKeyHelp: String get() = "Without a key, DuckDuckGo is used."
+    val webSearchConsentTitle: String get() = "Allow web access?"
+    fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "The assistant wants to search the web for \u201c$detail\u201d.\n\nYour search text will be sent to $destination."
+        } else {
+            "The assistant wants to read this page:\n$detail\n\nYour device will connect to $destination to download it."
+        }
+    val webSearchConsentPrivacy: String get() = "This uses the internet, so it is no longer fully on-device. The search engine and the sites involved can see your IP address and what is requested. Only the search text or page address is sent, never your chat history or files. Web pages can be wrong or try to mislead the assistant."
+    val webSearchConsentAllowAlways: String get() = "Always allow"
+    val webSearchConsentAllowOnce: String get() = "Just this time"
+    val webSearchConsentDeny: String get() = "Don't allow"
     val shareDevicePendingTitle: String get() = "Allow this device?"
     val shareDevicePendingMessage: String get() = "wants to use this device's models."
     val shareDeviceAllow: String get() = "Allow"

@@ -366,6 +366,22 @@ internal object PersianLocalization : Localization {
     override val shareDeviceRequests = "درخواست‌های پاسخ‌داده‌شده"
     override val shareDeviceActiveRequests = "فعال در حال حاضر"
     override val shareDeviceSpeed = "سرعت"
+    override val webSearchTitle = "جستجوی وب"
+    override val webSearchDescription = "به دستیار اجازه می‌دهد در اینترنت جستجو کند و صفحه‌های وب را بخواند. متن جستجو برای موتور جستجو ارسال می‌شود."
+    override val webSearchEngine = "موتور جستجو"
+    override val webSearchBraveKeyLabel = "کلید API برای Brave Search"
+    override val webSearchBraveKeyHelp = "بدون کلید، از DuckDuckGo استفاده می‌شود."
+    override val webSearchConsentTitle = "اجازهٔ دسترسی به وب داده شود؟"
+    override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "دستیار می‌خواهد «$detail» را در وب جستجو کند.\n\nمتن جستجو به $destination ارسال می‌شود."
+        } else {
+            "دستیار می‌خواهد این صفحه را بخواند:\n$detail\n\nدستگاه برای دانلود آن به $destination متصل می‌شود."
+        }
+    override val webSearchConsentPrivacy = "این کار از اینترنت استفاده می‌کند و بنابراین دیگر کاملاً روی دستگاه نیست. موتور جستجو و سایت‌های درگیر می‌توانند نشانی IP و آنچه را درخواست می‌شود ببینند. فقط متن جستجو یا نشانی صفحه ارسال می‌شود و هرگز تاریخچهٔ گفتگو یا فایل‌ها ارسال نمی‌شوند. صفحه‌های وب ممکن است نادرست باشند یا بخواهند دستیار را گمراه کنند."
+    override val webSearchConsentAllowAlways = "همیشه اجازه بده"
+    override val webSearchConsentAllowOnce = "فقط این بار"
+    override val webSearchConsentDeny = "اجازه نده"
     override val shareDevicePendingTitle = "به این دستگاه اجازه داده شود؟"
     override val shareDevicePendingMessage = "می‌خواهد از مدل‌های این دستگاه استفاده کند."
     override val shareDeviceAllow = "اجازه"

@@ -366,6 +366,22 @@ internal object HindiLocalization : Localization {
     override val shareDeviceRequests = "संसाधित अनुरोध"
     override val shareDeviceActiveRequests = "अभी सक्रिय"
     override val shareDeviceSpeed = "गति"
+    override val webSearchTitle = "वेब खोज"
+    override val webSearchDescription = "असिस्टेंट को इंटरनेट पर खोजने और वेब पेज पढ़ने की अनुमति देता है। खोज का टेक्स्ट सर्च इंजन को भेजा जाता है।"
+    override val webSearchEngine = "सर्च इंजन"
+    override val webSearchBraveKeyLabel = "Brave Search API कुंजी"
+    override val webSearchBraveKeyHelp = "कुंजी के बिना DuckDuckGo इस्तेमाल होगा।"
+    override val webSearchConsentTitle = "वेब एक्सेस की अनुमति दें?"
+    override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "असिस्टेंट वेब पर “$detail” खोजना चाहता है।\n\nखोज का टेक्स्ट $destination को भेजा जाएगा।"
+        } else {
+            "असिस्टेंट यह पेज पढ़ना चाहता है:\n$detail\n\nडिवाइस इसे डाउनलोड करने के लिए $destination से जुड़ेगा।"
+        }
+    override val webSearchConsentPrivacy = "यह इंटरनेट का उपयोग करता है, इसलिए यह अब पूरी तरह डिवाइस पर नहीं रहता। सर्च इंजन और संबंधित साइटें आपका IP पता और अनुरोधित जानकारी देख सकती हैं। केवल खोज का टेक्स्ट या पेज का पता भेजा जाता है, चैट इतिहास या फ़ाइलें कभी नहीं। वेब पेज गलत हो सकते हैं या असिस्टेंट को भ्रमित करने की कोशिश कर सकते हैं।"
+    override val webSearchConsentAllowAlways = "हमेशा अनुमति दें"
+    override val webSearchConsentAllowOnce = "केवल इस बार"
+    override val webSearchConsentDeny = "अनुमति न दें"
     override val shareDevicePendingTitle = "इस डिवाइस को अनुमति दें?"
     override val shareDevicePendingMessage = "इस डिवाइस के मॉडल इस्तेमाल करना चाहता है।"
     override val shareDeviceAllow = "अनुमति दें"

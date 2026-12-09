@@ -1,0 +1,145 @@
+package com.llamatik.sdk.agent.web
+
+import com.llamatik.sdk.agent.tools.ToolResult
+import com.russhwolf.settings.MapSettings
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.respond
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.headersOf
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class WebToolsTest {
+
+    private val duckHtml = """
+        <a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fcoffee">Cheap coffee machines</a>
+        <a class="result__snippet" href="x">Great deals.</a>
+    """.trimIndent()
+
+    private val requests = mutableListOf<String>()
+
+    private fun client(body: String = duckHtml, type: String = "text/html", status: HttpStatusCode = HttpStatusCode.OK) =
+        HttpClient(
+            MockEngine { request ->
+                requests += request.url.toString()
+                respond(body, status, headersOf(HttpHeaders.ContentType, type))
+            },
+        )
+
+    private class Consent(var decision: WebAccessDecision) : WebAccessConsent {
+        val asked = mutableListOf<WebAccessRequest>()
+        override suspend fun request(request: WebAccessRequest): WebAccessDecision {
+            asked += request
+            return decision
+        }
+    }
+
+    private fun setup(decision: WebAccessDecision, enabled: Boolean = true, client: HttpClient = client()): Triple<WebSearchSettings, Consent, WebSearchTool> {
+        val settings = WebSearchSettings(MapSettings()).also { it.enabled = enabled }
+        val consent = Consent(decision)
+        return Triple(settings, consent, WebSearchTool(settings, WebAccessGate(settings, consent), client))
+    }
+
+    @Test
+    fun `the tools are unavailable until the user opts in`() {
+        val (settings, _, tool) = setup(WebAccessDecision.ALLOW_ALWAYS, enabled = false)
+        assertFalse(tool.availability.isAvailable())
+        settings.enabled = true
+        assertTrue(tool.availability.isAvailable())
+    }
+
+    @Test
+    fun `declining sends nothing to the network`() = runTest {
+        val (_, consent, tool) = setup(WebAccessDecision.DENY)
+        assertEquals(ToolResult.PermissionDenied, tool.execute(mapOf("query" to "cheap coffee machines")))
+        assertTrue(requests.isEmpty())
+        assertEquals("DuckDuckGo", consent.asked.single().destination)
+        assertEquals("cheap coffee machines", consent.asked.single().detail)
+    }
+
+    @Test
+    fun `allow once searches but asks again next time`() = runTest {
+        val (settings, consent, tool) = setup(WebAccessDecision.ALLOW_ONCE)
+        val first = tool.execute(mapOf("query" to "coffee"))
+        assertIs<ToolResult.Success>(first)
+        assertTrue("https://example.com/coffee" in first.summary, first.summary)
+        assertFalse(settings.consentGranted)
+        tool.execute(mapOf("query" to "coffee again"))
+        assertEquals(2, consent.asked.size)
+    }
+
+    @Test
+    fun `allow always is remembered`() = runTest {
+        val (settings, consent, tool) = setup(WebAccessDecision.ALLOW_ALWAYS)
+        tool.execute(mapOf("query" to "coffee"))
+        tool.execute(mapOf("query" to "tea"))
+        assertTrue(settings.consentGranted)
+        assertEquals(1, consent.asked.size)
+    }
+
+    @Test
+    fun `turning the feature off forgets the consent`() {
+        val settings = WebSearchSettings(MapSettings())
+        settings.enabled = true
+        settings.consentGranted = true
+        settings.enabled = false
+        assertFalse(settings.consentGranted)
+    }
+
+    @Test
+    fun `brave is used only with a key`() {
+        val settings = WebSearchSettings(MapSettings())
+        settings.provider = WebSearchProviderId.BRAVE
+        assertEquals(WebSearchProviderId.DUCKDUCKGO, settings.effectiveProvider)
+        settings.braveApiKey = "  abc  "
+        assertEquals("abc", settings.braveApiKey)
+        assertEquals(WebSearchProviderId.BRAVE, settings.effectiveProvider)
+    }
+
+    @Test
+    fun `a blocked search is reported as a failure`() = runTest {
+        val (_, _, tool) = setup(
+            WebAccessDecision.ALLOW_ONCE,
+            client = client(body = "<html>anomaly detected, solve the captcha</html>"),
+        )
+        val result = tool.execute(mapOf("query" to "coffee"))
+        assertIs<ToolResult.Failure>(result)
+        assertTrue("Brave" in result.message, result.message)
+    }
+
+    @Test
+    fun `fetch refuses local addresses before asking the user`() = runTest {
+        val settings = WebSearchSettings(MapSettings()).also { it.enabled = true }
+        val consent = Consent(WebAccessDecision.ALLOW_ALWAYS)
+        val tool = WebFetchTool(settings, WebAccessGate(settings, consent), client())
+        val result = tool.execute(mapOf("url" to "http://192.168.1.1/admin"))
+        assertIs<ToolResult.Failure>(result)
+        assertTrue(consent.asked.isEmpty())
+        assertTrue(requests.isEmpty())
+    }
+
+    @Test
+    fun `fetch returns the readable text of a page`() = runTest {
+        val html = "<html><head><title>Deals</title></head><body><p>The Aroma costs 30 euros.</p><script>x()</script></body></html>"
+        val settings = WebSearchSettings(MapSettings()).also { it.enabled = true; it.consentGranted = true }
+        val tool = WebFetchTool(settings, WebAccessGate(settings, Consent(WebAccessDecision.DENY)), client(body = html))
+        val result = tool.execute(mapOf("url" to "https://example.com/deals"))
+        assertIs<ToolResult.Success>(result)
+        assertTrue("The Aroma costs 30 euros." in result.summary, result.summary)
+        assertTrue("Deals" in result.summary)
+        assertFalse("x()" in result.summary)
+    }
+
+    @Test
+    fun `fetch reports pages that are not text`() = runTest {
+        val settings = WebSearchSettings(MapSettings()).also { it.enabled = true; it.consentGranted = true }
+        val tool = WebFetchTool(settings, WebAccessGate(settings, Consent(WebAccessDecision.DENY)), client(body = "PDF", type = "application/pdf"))
+        assertIs<ToolResult.Failure>(tool.execute(mapOf("url" to "https://example.com/file.pdf")))
+    }
+}

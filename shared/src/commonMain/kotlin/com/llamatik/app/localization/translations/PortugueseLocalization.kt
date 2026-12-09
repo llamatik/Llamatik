@@ -363,6 +363,22 @@ internal object PortugueseLocalization : Localization {
     override val shareDeviceRequests = "Pedidos atendidos"
     override val shareDeviceActiveRequests = "Ativos agora"
     override val shareDeviceSpeed = "Velocidade"
+    override val webSearchTitle = "Pesquisa na web"
+    override val webSearchDescription = "Permite que o assistente pesquise na internet e leia páginas web. O texto da pesquisa é enviado ao mecanismo de busca."
+    override val webSearchEngine = "Mecanismo de busca"
+    override val webSearchBraveKeyLabel = "Chave de API do Brave Search"
+    override val webSearchBraveKeyHelp = "Sem chave, o DuckDuckGo é usado."
+    override val webSearchConsentTitle = "Permitir acesso à web?"
+    override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "O assistente quer pesquisar “$detail” na web.\n\nO texto da pesquisa será enviado para $destination."
+        } else {
+            "O assistente quer ler esta página:\n$detail\n\nO dispositivo se conectará a $destination para baixá-la."
+        }
+    override val webSearchConsentPrivacy = "Isto usa a internet, por isso já não é totalmente local. O mecanismo de busca e os sites envolvidos podem ver o endereço IP e o que é solicitado. Apenas o texto da pesquisa ou o endereço da página são enviados, nunca o histórico do chat nem arquivos. As páginas web podem estar erradas ou tentar enganar o assistente."
+    override val webSearchConsentAllowAlways = "Permitir sempre"
+    override val webSearchConsentAllowOnce = "Só desta vez"
+    override val webSearchConsentDeny = "Não permitir"
     override val shareDevicePendingTitle = "Permitir este dispositivo?"
     override val shareDevicePendingMessage = "quer usar os modelos deste dispositivo."
     override val shareDeviceAllow = "Permitir"

@@ -11,6 +11,13 @@ data class PlannerRequest(
     val memoryContext: String,
     val companionSystemPrompt: String,
     val currentDateTime: String = "",
+    /**
+     * Output of web tools already run for this message. It is untrusted text from the internet: the
+     * planner presents it to the model as data and asks for an answer based on it.
+     */
+    val observations: String = "",
+    /** False on the last round: the model must answer in plain text and cannot plan more steps. */
+    val allowTools: Boolean = true,
 )
 
 sealed interface PlannerResult {

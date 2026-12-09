@@ -368,6 +368,22 @@ internal object ChineseLocalization : Localization {
     override val shareDeviceRequests = "已处理的请求"
     override val shareDeviceActiveRequests = "当前活跃"
     override val shareDeviceSpeed = "速度"
+    override val webSearchTitle = "网页搜索"
+    override val webSearchDescription = "允许助手搜索互联网并阅读网页。搜索文本将发送给搜索引擎。"
+    override val webSearchEngine = "搜索引擎"
+    override val webSearchBraveKeyLabel = "Brave Search API 密钥"
+    override val webSearchBraveKeyHelp = "没有密钥时将使用 DuckDuckGo。"
+    override val webSearchConsentTitle = "允许访问网络？"
+    override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "助手想要在网上搜索“$detail”。\n\n搜索文本将发送到 $destination。"
+        } else {
+            "助手想要阅读此页面：\n$detail\n\n设备将连接到 $destination 以下载该页面。"
+        }
+    override val webSearchConsentPrivacy = "这会使用互联网，因此不再完全在设备本地运行。搜索引擎和相关网站可以看到 IP 地址以及所请求的内容。只会发送搜索文本或页面地址，绝不会发送聊天记录或文件。网页内容可能有误，或试图误导助手。"
+    override val webSearchConsentAllowAlways = "始终允许"
+    override val webSearchConsentAllowOnce = "仅本次"
+    override val webSearchConsentDeny = "不允许"
     override val shareDevicePendingTitle = "允许此设备？"
     override val shareDevicePendingMessage = "想要使用此设备的模型。"
     override val shareDeviceAllow = "允许"

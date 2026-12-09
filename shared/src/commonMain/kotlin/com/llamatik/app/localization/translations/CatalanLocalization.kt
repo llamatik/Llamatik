@@ -367,6 +367,22 @@ internal object CatalanLocalization : Localization {
     override val shareDeviceRequests = "Sol·licituds ateses"
     override val shareDeviceActiveRequests = "Actives ara"
     override val shareDeviceSpeed = "Velocitat"
+    override val webSearchTitle = "Cerca web"
+    override val webSearchDescription = "Permet que l'assistent cerqui a internet i llegeixi pàgines web. El text de la cerca s'envia al cercador."
+    override val webSearchEngine = "Cercador"
+    override val webSearchBraveKeyLabel = "Clau d'API de Brave Search"
+    override val webSearchBraveKeyHelp = "Sense clau s'utilitza DuckDuckGo."
+    override val webSearchConsentTitle = "Voleu permetre l'accés a la web?"
+    override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "L'assistent vol cercar a la web \u201c$detail\u201d.\n\nEl text de la cerca s'enviarà a $destination."
+        } else {
+            "L'assistent vol llegir aquesta pàgina:\n$detail\n\nEl dispositiu es connectarà a $destination per descarregar-la."
+        }
+    override val webSearchConsentPrivacy = "Això utilitza internet, de manera que ja no és totalment local. El cercador i els llocs implicats poden veure la vostra adreça IP i el que se sol·licita. Només s'envia el text de la cerca o l'adreça de la pàgina, mai l'historial del xat ni els fitxers. Les pàgines web poden ser incorrectes o intentar enganyar l'assistent."
+    override val webSearchConsentAllowAlways = "Permet sempre"
+    override val webSearchConsentAllowOnce = "Només aquesta vegada"
+    override val webSearchConsentDeny = "No permetis"
     override val shareDevicePendingTitle = "Permetre aquest dispositiu?"
     override val shareDevicePendingMessage = "vol fer servir els models d'aquest dispositiu."
     override val shareDeviceAllow = "Permet"

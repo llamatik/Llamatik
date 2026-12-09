@@ -366,6 +366,22 @@ internal object JapaneseLocalization : Localization {
     override val shareDeviceRequests = "処理したリクエスト"
     override val shareDeviceActiveRequests = "現在アクティブ"
     override val shareDeviceSpeed = "速度"
+    override val webSearchTitle = "ウェブ検索"
+    override val webSearchDescription = "アシスタントがインターネットを検索し、ウェブページを読めるようにします。検索テキストは検索エンジンに送信されます。"
+    override val webSearchEngine = "検索エンジン"
+    override val webSearchBraveKeyLabel = "Brave Search APIキー"
+    override val webSearchBraveKeyHelp = "キーがない場合は DuckDuckGo が使用されます。"
+    override val webSearchConsentTitle = "ウェブへのアクセスを許可しますか？"
+    override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "アシスタントが「$detail」をウェブで検索しようとしています。\n\n検索テキストは $destination に送信されます。"
+        } else {
+            "アシスタントが次のページを読もうとしています:\n$detail\n\nデバイスは $destination に接続してダウンロードします。"
+        }
+    override val webSearchConsentPrivacy = "この機能はインターネットを使用するため、完全にデバイス内で完結しなくなります。検索エンジンや関係するサイトは、IPアドレスと要求内容を確認できます。送信されるのは検索テキストまたはページのアドレスのみで、チャット履歴やファイルは送信されません。ウェブページには誤りが含まれていたり、アシスタントを惑わそうとする内容が含まれている場合があります。"
+    override val webSearchConsentAllowAlways = "常に許可"
+    override val webSearchConsentAllowOnce = "今回のみ"
+    override val webSearchConsentDeny = "許可しない"
     override val shareDevicePendingTitle = "このデバイスを許可しますか？"
     override val shareDevicePendingMessage = "がこのデバイスのモデルを使用しようとしています。"
     override val shareDeviceAllow = "許可"
