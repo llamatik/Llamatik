@@ -1212,3 +1212,7 @@ whisper.cpp, stable-diffusion.cpp, ggml) are all MIT-licensed. See
 ---
 
 Built with ❤️ for the Kotlin community.
+
+## Open models from Hugging Face
+
+The app handles `llamatik://open_from_hf?model=<owner/repo>[&file=<path>]` links, which is what "Use this model" on Hugging Face sends. See [docs/HUGGING_FACE_DEEP_LINKS.md](docs/HUGGING_FACE_DEEP_LINKS.md) for the format, the supported platforms, and how to test it.

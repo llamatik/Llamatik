@@ -58,7 +58,13 @@ object ModelChooser {
         return if (profile.kind == DeviceKind.Web) minOf(budget, WEB_CAP_MB) else budget
     }
 
-    fun requiredMb(model: LlamaModel): Long = (model.sizeMb * WEIGHTS_OVERHEAD).toLong() + RUNTIME_OVERHEAD_MB
+    fun requiredMb(model: LlamaModel): Long = requiredMb(model.sizeMb)
+
+    fun requiredMb(sizeMb: Int): Long = (sizeMb * WEIGHTS_OVERHEAD).toLong() + RUNTIME_OVERHEAD_MB
+
+    /** Whether files of [sizeMb] fit the device's memory budget and free disk. */
+    fun fits(profile: DeviceProfile, sizeMb: Int): Boolean =
+        requiredMb(sizeMb) <= budgetMb(profile) && (profile.freeDiskMb?.let { sizeMb * DISK_MARGIN <= it } ?: true)
 
     /** Models that can be a default: text models that can run the agent and may be used commercially. */
     fun candidates(models: List<LlamaModel>, kind: DeviceKind): List<LlamaModel> = models.filter {

@@ -80,6 +80,19 @@ val commonModule = module {
     factory {
         NewsFeedViewModel(get(), get(), get())
     }
+
+    // The screen opened by a "Use this model, Llamatik" link from Hugging Face.
+    factory { params ->
+        com.llamatik.app.feature.deeplink.HuggingFaceImportViewModel(
+            request = params.get(),
+            reader = com.llamatik.app.feature.deeplink.HuggingFaceRepositoryReader(
+                com.llamatik.app.platform.ServiceClient.httpClient,
+            ),
+            library = com.llamatik.app.feature.deeplink.AppModelLibrary(get<GetModelsUseCase>(named("app"))),
+            orchestrator = get(),
+            profile = com.llamatik.app.platform.DeviceInfo.profile(),
+        )
+    }
     factory { (navigator: Navigator) ->
         SettingsViewModel(navigator, get())
     }

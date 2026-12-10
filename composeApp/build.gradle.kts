@@ -291,6 +291,22 @@ compose.desktop {
             macOS {
                 bundleID = "com.llamatik.app"
                 iconFile.set(project.file("src/desktopMain/resources/icons/mac/Llamatik.icns"))
+                // Registers llamatik:// so "Use this model, Llamatik" on Hugging Face opens the app.
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>CFBundleURLTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>com.llamatik.app</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array>
+                                    <string>llamatik</string>
+                                </array>
+                            </dict>
+                        </array>
+                    """.trimIndent()
+                }
             }
             windows {
                 shortcut = true          // Desktop shortcut

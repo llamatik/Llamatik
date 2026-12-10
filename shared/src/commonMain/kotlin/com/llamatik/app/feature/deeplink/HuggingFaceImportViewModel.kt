@@ -1,0 +1,202 @@
+package com.llamatik.app.feature.deeplink
+
+import cafe.adriel.voyager.core.model.ScreenModel
+import cafe.adriel.voyager.core.model.screenModelScope
+import co.touchlab.kermit.Logger
+import com.llamatik.app.feature.chatbot.download.DownloadEvent
+import com.llamatik.app.feature.chatbot.download.ModelDownloadOrchestrator
+import com.llamatik.app.feature.chatbot.model.LlamaModel
+import com.llamatik.app.feature.chatbot.model.ModelFile
+import com.llamatik.app.feature.chatbot.model.ModelSource
+import com.llamatik.app.feature.chatbot.model.SplitGguf
+import com.llamatik.app.platform.DeviceProfile
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Why an import cannot go ahead; the screen turns each into a plain explanation. */
+enum class ImportProblem {
+    InvalidLink,
+    NotFound,
+    Gated,
+    Private,
+    Unavailable,
+    NoGgufFiles,
+    FileNotFound,
+    FileNotSupported,
+    UnsupportedKind,
+}
+
+/** What the app already has for the file being imported. */
+sealed interface ExistingModel {
+    data object None : ExistingModel
+
+    /** Downloaded and ready. */
+    data class Installed(val name: String) : ExistingModel
+
+    /** In the model list, but the file has not been downloaded. */
+    data class Listed(val name: String) : ExistingModel
+}
+
+sealed interface ImportUiState {
+    data object Loading : ImportUiState
+    data class Problem(val problem: ImportProblem, val detail: String? = null) : ImportUiState
+    data class Review(val plan: ImportPlan.Ready, val selectedPath: String, val existing: ExistingModel) : ImportUiState
+    data class Downloading(val modelName: String, val percent: Int) : ImportUiState
+    data class Done(val modelName: String) : ImportUiState
+    data class DownloadFailed(val message: String?) : ImportUiState
+}
+
+/**
+ * Drives the import screen: looks the repository up, plans the import, and — only when the user confirms —
+ * downloads through the same [ModelDownloadOrchestrator] and the same saved-path bookkeeping as "Download
+ * from URL". Nothing is downloaded, and nothing is added to the model list, before that.
+ *
+ * The download belongs to this screen: leaving it cancels the download, so a model is never left half added.
+ */
+class HuggingFaceImportViewModel(
+    private val request: HuggingFaceModelImportRequest,
+    private val reader: HuggingFaceRepositoryReader,
+    private val library: ModelLibrary,
+    private val orchestrator: ModelDownloadOrchestrator,
+    private val profile: DeviceProfile,
+) : ScreenModel {
+
+    private val _state = MutableStateFlow<ImportUiState>(ImportUiState.Loading)
+    val state: StateFlow<ImportUiState> = _state.asStateFlow()
+
+    private var downloadJob: Job? = null
+    private var downloading: LlamaModel? = null
+
+    // What was on screen when the download started, so cancelling goes back to it without asking again.
+    private var reviewBeforeDownload: ImportUiState.Review? = null
+
+    init {
+        load()
+    }
+
+    fun load() {
+        _state.value = ImportUiState.Loading
+        screenModelScope.launch {
+            _state.value = when (val lookup = reader.lookup(request.repositoryId)) {
+                RepositoryLookup.NotFound -> ImportUiState.Problem(ImportProblem.NotFound)
+                RepositoryLookup.Gated -> ImportUiState.Problem(ImportProblem.Gated)
+                RepositoryLookup.Private -> ImportUiState.Problem(ImportProblem.Private)
+                RepositoryLookup.Unavailable -> ImportUiState.Problem(ImportProblem.Unavailable)
+                is RepositoryLookup.Found -> when (val plan = HuggingFaceImportPlanner.plan(lookup.repository, request, profile)) {
+                    is ImportPlan.Rejected -> ImportUiState.Problem(
+                        when (plan.reason) {
+                            ImportRejection.NoGgufFiles -> ImportProblem.NoGgufFiles
+                            ImportRejection.FileNotFound -> ImportProblem.FileNotFound
+                            ImportRejection.FileNotSupported -> ImportProblem.FileNotSupported
+                            ImportRejection.UnsupportedKind -> ImportProblem.UnsupportedKind
+                        },
+                        plan.detail,
+                    )
+                    is ImportPlan.Ready -> ImportUiState.Review(plan, plan.selectedPath, existingFor(plan, plan.selectedPath))
+                }
+            }
+        }
+    }
+
+    fun select(path: String) {
+        val review = _state.value as? ImportUiState.Review ?: return
+        if (review.plan.options.none { it.path == path }) return
+        _state.value = review.copy(selectedPath = path, existing = existingFor(review.plan, path))
+    }
+
+    /** The user confirmed. Starts the download of the selected file. */
+    fun download() {
+        val review = _state.value as? ImportUiState.Review ?: return
+        if (downloadJob?.isActive == true) return
+        // Already on this device: nothing to download (the screen offers to open it instead).
+        if (review.existing is ExistingModel.Installed) return
+        val option = review.plan.options.first { it.path == review.selectedPath }
+        val model = modelFor(review.plan, option)
+        val category = review.plan.category
+        downloading = model
+        reviewBeforeDownload = review
+        _state.value = ImportUiState.Downloading(model.name, 0)
+
+        downloadJob = screenModelScope.launch {
+            try {
+                orchestrator.download(model).collect { event ->
+                    when (event) {
+                        is DownloadEvent.Progress -> _state.update {
+                            if (it is ImportUiState.Downloading) it.copy(percent = event.percent) else it
+                        }
+                        is DownloadEvent.Completed -> {
+                            library.add(model, category, event.localPath)
+                            _state.value = ImportUiState.Done(model.name)
+                        }
+                        is DownloadEvent.Failed -> _state.value = ImportUiState.DownloadFailed(event.message)
+                    }
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Logger.w(e) { "Hugging Face import failed for ${request.repositoryId}" }
+                _state.value = ImportUiState.DownloadFailed(e.message)
+            }
+        }
+    }
+
+    /** Stops the download and goes back to the review, without leaving anything in the model list. */
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloading?.let { orchestrator.cancel(it) }
+        downloadJob = null
+        downloading = null
+        reviewBeforeDownload?.let { _state.value = it } ?: load()
+    }
+
+    override fun onDispose() {
+        if (downloadJob?.isActive == true) downloading?.let { orchestrator.cancel(it) }
+        super.onDispose()
+    }
+
+    private fun existingFor(plan: ImportPlan.Ready, path: String): ExistingModel {
+        val option = plan.options.first { it.path == path }
+        val known = knownModelFor(plan, option) ?: return ExistingModel.None
+        return if (library.isDownloaded(known)) ExistingModel.Installed(known.name) else ExistingModel.Listed(known.name)
+    }
+
+    /** A model already in the list (the catalog, or one added before) for the same file, by its address. */
+    private fun knownModelFor(plan: ImportPlan.Ready, option: GgufOption): LlamaModel? {
+        val wanted = comparable(downloadUrl(plan.repository.id, option.path))
+        val known = library.knownModels()
+        return known.firstOrNull { it.url.isNotBlank() && comparable(it.url) == wanted }
+    }
+
+    /** The model to download: the one already in the list, or a new custom model for this file. */
+    private fun modelFor(plan: ImportPlan.Ready, option: GgufOption): LlamaModel {
+        knownModelFor(plan, option)?.let { return it }
+        val repo = plan.repository.id
+        val stem = SplitGguf.parse(option.fileName)?.prefix ?: option.fileName.removeSuffix(".gguf").removeSuffix(".GGUF")
+        return LlamaModel(
+            name = "$stem ($repo)",
+            url = downloadUrl(repo, option.path),
+            sizeMb = option.sizeMb,
+            extraFiles = option.files.drop(1).map { ModelFile(downloadUrl(repo, it.path), (it.sizeBytes / BYTES_PER_MB).toInt()) },
+            source = ModelSource.CustomUrlDownload,
+        )
+    }
+
+    companion object {
+        private const val BYTES_PER_MB = 1_000_000L
+
+        /**
+         * The address of a file in a Hugging Face repository. Built only from a validated repository id and a
+         * path the repository's own file list contained, never from text in a link.
+         */
+        fun downloadUrl(repositoryId: String, path: String): String =
+            "https://huggingface.co/$repositoryId/resolve/main/$path?download=true"
+
+        /** Addresses compared without their query and letter case, so `?download=true` does not matter. */
+        fun comparable(url: String): String = url.substringBefore('?').trimEnd('/').lowercase()
+    }
+}
