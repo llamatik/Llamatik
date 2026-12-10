@@ -1,7 +1,9 @@
 #include <jni.h>
 #include <cstdint>
 #include <cstring>
+#include <memory>
 #include <string>
+#include "jni_utils.h"
 #include "whisper_stt.h"
 
 // Converts a raw C string from whisper.cpp to a valid Modified UTF-8 string
@@ -89,49 +91,45 @@ static std::string sanitize_for_modified_utf8(const char* src) {
     return out;
 }
 
+using WhisperString = std::unique_ptr<char, decltype(&whisper_stt_free_string)>;
+
+// nullptr when an exception is already pending (a failed JniUtf8): no other JNI call is allowed then.
+static jstring to_java(JNIEnv* env, const char* utf8) {
+    if (env->ExceptionCheck()) return nullptr;
+    return env->NewStringUTF(sanitize_for_modified_utf8(utf8 ? utf8 : "").c_str());
+}
+
 extern "C" JNIEXPORT jboolean JNICALL
 Java_com_llamatik_core_platform_WhisperBridge_initModel(JNIEnv* env, jobject, jstring path) {
-    const char* cpath = env->GetStringUTFChars(path, nullptr);
-    int ok = whisper_stt_init(cpath);
-    env->ReleaseStringUTFChars(path, cpath);
-    return ok ? JNI_TRUE : JNI_FALSE;
+    const llamatik::JniUtf8 cpath(env, path);
+    if (!cpath.get()) return JNI_FALSE;
+    return whisper_stt_init(cpath.get()) ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_llamatik_core_platform_WhisperBridge_transcribeWav(JNIEnv* env, jobject, jstring wavPath, jstring lang, jstring initialPrompt) {
-    const char* cwav = env->GetStringUTFChars(wavPath, nullptr);
-    const char* clang = lang ? env->GetStringUTFChars(lang, nullptr) : nullptr;
-    const char* cprompt = initialPrompt ? env->GetStringUTFChars(initialPrompt, nullptr) : nullptr;
-
-    char* out = whisper_stt_transcribe_wav(cwav, clang, cprompt);
-
-    if (initialPrompt) env->ReleaseStringUTFChars(initialPrompt, cprompt);
-    if (lang) env->ReleaseStringUTFChars(lang, clang);
-    env->ReleaseStringUTFChars(wavPath, cwav);
-
-    std::string safe = sanitize_for_modified_utf8(out ? out : "");
-    whisper_stt_free_string(out);
-    return env->NewStringUTF(safe.c_str());
+    const llamatik::JniUtf8 cwav(env, wavPath);
+    if (!cwav.get()) return to_java(env, "ERROR: WAV path is missing");
+    const llamatik::JniUtf8 clang(env, lang);
+    const llamatik::JniUtf8 cprompt(env, initialPrompt);
+    const WhisperString out(whisper_stt_transcribe_wav(cwav.get(), clang.get(), cprompt.get()),
+                            whisper_stt_free_string);
+    return to_java(env, out.get());
 }
 
 extern "C" JNIEXPORT jstring JNICALL
 Java_com_llamatik_core_platform_WhisperBridge_transcribeWavSegments(JNIEnv* env, jobject, jstring wavPath, jstring lang, jstring initialPrompt, jboolean translate, jboolean diarize) {
-    const char* cwav = env->GetStringUTFChars(wavPath, nullptr);
-    const char* clang = lang ? env->GetStringUTFChars(lang, nullptr) : nullptr;
-    const char* cprompt = initialPrompt ? env->GetStringUTFChars(initialPrompt, nullptr) : nullptr;
-
-    char* out = whisper_stt_transcribe_wav_segments(cwav, clang, cprompt, translate ? 1 : 0, diarize ? 1 : 0);
-
-    if (initialPrompt) env->ReleaseStringUTFChars(initialPrompt, cprompt);
-    if (lang) env->ReleaseStringUTFChars(lang, clang);
-    env->ReleaseStringUTFChars(wavPath, cwav);
-
-    std::string safe = sanitize_for_modified_utf8(out ? out : "");
-    whisper_stt_free_string(out);
-    return env->NewStringUTF(safe.c_str());
+    const llamatik::JniUtf8 cwav(env, wavPath);
+    if (!cwav.get()) return to_java(env, "{\"error\":\"WAV path is missing\"}");
+    const llamatik::JniUtf8 clang(env, lang);
+    const llamatik::JniUtf8 cprompt(env, initialPrompt);
+    const WhisperString out(whisper_stt_transcribe_wav_segments(cwav.get(), clang.get(), cprompt.get(),
+                                                                translate ? 1 : 0, diarize ? 1 : 0),
+                            whisper_stt_free_string);
+    return to_java(env, out.get());
 }
 
 extern "C" JNIEXPORT void JNICALL
 Java_com_llamatik_core_platform_WhisperBridge_release(JNIEnv*, jobject) {
-whisper_stt_release();
+    whisper_stt_release();
 }
