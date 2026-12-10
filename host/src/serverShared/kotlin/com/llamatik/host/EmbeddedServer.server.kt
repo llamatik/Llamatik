@@ -16,8 +16,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -51,6 +51,8 @@ actual class EmbeddedServer actual constructor(
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
     actual val activeRequests: StateFlow<Int> get() = serverConfig.metrics.activeRequests
     actual val totalRequests: StateFlow<Long> get() = serverConfig.metrics.totalRequests
+    actual val tokensPerSecond: StateFlow<Float> get() = serverConfig.metrics.tokensPerSecond
+    actual val lastTokensPerSecond: StateFlow<Float> get() = serverConfig.metrics.lastTokensPerSecond
 
     actual fun start(config: HostConfig) {
         // Atomic check-and-set so two quick taps cannot start two servers.

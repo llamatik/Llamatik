@@ -1,38 +1,36 @@
 package com.llamatik.app.feature.chatbot.repositories
 
 import co.touchlab.kermit.Logger
+import com.llamatik.app.feature.chatbot.model.AgentSupport
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelCategory
+import com.llamatik.app.feature.chatbot.model.ModelFile
 import com.llamatik.app.feature.chatbot.model.ModelSource
 import com.llamatik.app.feature.chatbot.model.SdCapability
+import com.llamatik.app.feature.chatbot.model.SplitGguf
+import com.llamatik.app.feature.chatbot.model.allFiles
 import com.llamatik.app.feature.chatbot.utils.Gemma3
 import com.llamatik.app.feature.chatbot.utils.Llama3Instruct
 import com.llamatik.app.feature.chatbot.utils.Plain
 import com.llamatik.app.feature.chatbot.utils.QwenChat
 import com.llamatik.app.localization.getCurrentLocalization
 import com.llamatik.app.platform.LlamatikTempFile
+import com.llamatik.app.platform.ModelStorage
 import com.llamatik.app.platform.PlatformInfo
 import com.llamatik.app.platform.ServiceClient
 import com.llamatik.app.platform.addBytesToFile
 import com.llamatik.app.platform.writeToFile
 import com.russhwolf.settings.Settings
-import io.ktor.client.call.body
-import io.ktor.client.request.prepareGet
-import io.ktor.http.contentLength
-import io.ktor.http.isSuccess
-import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readRemaining
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
-import kotlinx.io.readByteArray
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private const val DEFAULT_BUFFER_SIZE: Int = 64 * 1024
+private const val BYTES_PER_MB = 1_000_000L
 private const val USER_IMPORTED_MODELS_KEY = "llamatik_user_imported_models_v1"
 private const val USER_CUSTOM_URL_MODELS_KEY = "llamatik_custom_url_models_v1"
+private const val LAST_GENERATE_MODEL_KEY = "llamatik_last_generate_model_v1"
 
 @Serializable
 private data class PersistedImportedModel(
@@ -86,67 +84,33 @@ class ModelsRepository(private val service: ServiceClient) {
         fileName: String,
         onProgress: ((downloaded: Long, total: Long) -> Unit)? = null
     ): LlamatikTempFile {
-        val file = LlamatikTempFile(fileName)
-        val ctx = currentCoroutineContext()
+        var file = LlamatikTempFile(fileName)
+
+        // A connection that breaks part way is resumed from the bytes already written (see downloadResumable).
+        val sink = if (PlatformInfo.isWasm) {
+            object : DownloadSink {
+                // IMPORTANT: suspend + await the IndexedDB write
+                override suspend fun append(bytes: ByteArray) = bytes.addBytesToFile(fileName)
+
+                // overwrite/reset any previous partial file for this name
+                override suspend fun reset() = ByteArray(0).writeToFile(fileName)
+            }.also { it.reset() }
+        } else {
+            object : DownloadSink {
+                override suspend fun append(bytes: ByteArray) = file.appendBytes(bytes)
+
+                override suspend fun reset() {
+                    runCatching { file.delete(file.absolutePath()) }
+                    file = LlamatikTempFile(fileName)
+                }
+            }
+        }
 
         try {
-            service.httpClient.prepareGet(url).execute { httpResponse ->
-                if (!httpResponse.status.isSuccess()) {
-                    throw IllegalStateException("HTTP ${httpResponse.status.value} downloading $url")
-                }
-                val channel: ByteReadChannel = httpResponse.body()
-                val totalBytes = httpResponse.contentLength() ?: -1L
-                var downloaded = 0L
-
-                Logger.d("${localization.downloading} ${if (totalBytes > 0) "$totalBytes bytes" else "unknown size"}")
-
-                if (PlatformInfo.isWasm) {
-                    // overwrite/reset any previous partial file for this name
-                    ByteArray(0).writeToFile(fileName)
-
-                    while (!channel.isClosedForRead) {
-                        ctx.ensureActive()
-
-                        val packet = channel.readRemaining(DEFAULT_BUFFER_SIZE.toLong())
-                        while (!packet.exhausted()) {
-                            ctx.ensureActive()
-
-                            val bytes = packet.readByteArray()
-                            if (bytes.isEmpty()) break
-
-                            downloaded += bytes.size
-                            // IMPORTANT: suspend + await IndexedDB write
-                            bytes.addBytesToFile(fileName)
-
-                            onProgress?.invoke(downloaded, totalBytes)
-                        }
-                    }
-
-                    Logger.d(localization.downloadFinished)
-                    return@execute
-                }
-
-                // ---- Native path (existing behavior) ----
-                while (!channel.isClosedForRead) {
-                    ctx.ensureActive()
-
-                    val packet = channel.readRemaining(DEFAULT_BUFFER_SIZE.toLong())
-                    while (!packet.exhausted()) {
-                        ctx.ensureActive()
-
-                        val bytes = packet.readByteArray()
-                        if (bytes.isEmpty()) break
-
-                        downloaded += bytes.size
-                        file.appendBytes(bytes)
-                        onProgress?.invoke(downloaded, totalBytes)
-                    }
-                }
-
-                file.close()
-                Logger.d(localization.downloadFinished)
-            }
-
+            Logger.d("${localization.downloading} $url")
+            service.httpClient.downloadResumable(url, sink, onProgress = onProgress)
+            if (!PlatformInfo.isWasm) file.close()
+            Logger.d(localization.downloadFinished)
             return file
         } catch (e: CancellationException) {
             Logger.d(e) { "Download cancelled for $url" }
@@ -159,6 +123,23 @@ class ModelsRepository(private val service: ServiceClient) {
         }
     }
 
+    /**
+     * Downloads every file of a split model into a folder of its own in the models folder, keeping the
+     * original file names: the engine loads the first shard and finds the others next to it by name.
+     * Returns the path of the first shard.
+     *
+     * Each file carries on from what an earlier run left (see [downloadResumable]), so a long download
+     * that is interrupted or cancelled does not start again from zero, and a file that is already complete
+     * is not fetched again. [onProgress] gets whole percents of all the files together.
+     */
+    suspend fun downloadSplitModel(model: LlamaModel, onProgress: ((percent: Int) -> Unit)? = null): String {
+        check(ModelStorage.isSupported) { "Models made of several files cannot be downloaded on this platform" }
+        val root = checkNotNull(ModelStorage.modelsDirectory()) { "No models folder" }
+        val files = model.allFiles
+        val folder = "$root/${SplitGguf.folderName(model.name)}"
+        return service.httpClient.downloadSplitFiles(files, folder, onProgress)
+    }
+
     fun getDefaultGenerateModels(): List<LlamaModel> {
         return listOf(
             LlamaModel(
@@ -167,7 +148,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 806,
                 url = "https://huggingface.co/ggml-org/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf?download=true",
                 template = Gemma3,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Basic,
             ),
             LlamaModel(
                 name = "Gemma 3 270M Instruct Q8_0",
@@ -175,7 +157,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 292,
                 url = "https://huggingface.co/ggml-org/gemma-3-270m-it-GGUF/resolve/main/gemma-3-270m-it-Q8_0.gguf?download=true",
                 template = Gemma3,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "Qwen 3 1.7B Q8",
@@ -183,7 +166,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 1830,
                 url = "https://huggingface.co/Qwen/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q8_0.gguf?download=true",
                 template = QwenChat,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "SmolVLM 256M Instruct",
@@ -191,7 +175,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 175,
                 url = "https://huggingface.co/ggml-org/SmolVLM-256M-Instruct-GGUF/resolve/main/SmolVLM-256M-Instruct-Q8_0.gguf?download=true",
                 template = Plain,
-                systemPrompt = localization.smolVLM256SystemPrompt.trimIndent()
+                systemPrompt = localization.smolVLM256SystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "SmolVLM 500M Instruct",
@@ -199,7 +184,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 437,
                 url = "https://huggingface.co/ggml-org/SmolVLM-500M-Instruct-GGUF/resolve/main/SmolVLM-500M-Instruct-Q8_0.gguf?download=true",
                 template = Plain,
-                systemPrompt = localization.smolVLM500SystemPrompt.trimIndent()
+                systemPrompt = localization.smolVLM500SystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "Qwen 2.5 1.5B Instruct Q2 K",
@@ -207,7 +193,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 753,
                 url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q2_k.gguf?download=true",
                 template = QwenChat,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "Phi-1_5 Q2 K",
@@ -215,7 +202,8 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 613,
                 url = "https://huggingface.co/TKDKid1000/phi-1_5-GGUF/resolve/main/phi-1_5-Q2_K.gguf?download=true",
                 template = Plain,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
             ),
             LlamaModel(
                 name = "Llama 3.2 1B Instruct Q2 K",
@@ -223,7 +211,81 @@ class ModelsRepository(private val service: ServiceClient) {
                 sizeMb = 581,
                 url = "https://huggingface.co/unsloth/Llama-3.2-1B-Instruct-GGUF/resolve/main/Llama-3.2-1B-Instruct-Q2_K.gguf?download=true",
                 template = Llama3Instruct,
-                systemPrompt = localization.defaultSystemPrompt.trimIndent()
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.NotSuitable,
+            ),
+            // Qwen 2.5 Instruct: answers directly (no reasoning block) and was trained for tool calling and
+            // JSON output. Q4 or better; the Q2 entry above is too compressed to keep a strict format.
+            // (A 3B model was removed: it is under the Qwen Research License, which restricts commercial use.)
+            LlamaModel(
+                name = "Qwen 2.5 1.5B Instruct Q8_0",
+                multilingual = true,
+                sizeMb = 1895,
+                url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q8_0.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Basic,
+                license = "Apache-2.0",
+            ),
+            LlamaModel(
+                name = "Qwen 2.5 1.5B Instruct Q4 KM",
+                multilingual = true,
+                sizeMb = 1117,
+                url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Basic,
+                license = "Apache-2.0",
+            ),
+            // Larger Apache-2.0 models for devices with the memory for them (see ModelChooser). Single-file
+            // quantizations only: the downloader does not handle split GGUF files.
+            LlamaModel(
+                name = "Qwen 3 4B Instruct 2507 Q4 KM",
+                multilingual = true,
+                sizeMb = 2497,
+                url = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+                license = "Apache-2.0",
+            ),
+            // The official Qwen repositories split the larger models into several files (see SplitGguf).
+            LlamaModel(
+                name = "Qwen 2.5 7B Instruct Q4 KM",
+                multilingual = true,
+                sizeMb = 4683,
+                url = "https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m-00001-of-00002.gguf?download=true",
+                extraFiles = listOf(
+                    ModelFile("https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GGUF/resolve/main/qwen2.5-7b-instruct-q4_k_m-00002-of-00002.gguf?download=true", 690),
+                ),
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+                license = "Apache-2.0",
+            ),
+            LlamaModel(
+                name = "Qwen 2.5 14B Instruct Q4 KM",
+                multilingual = true,
+                sizeMb = 8988,
+                url = "https://huggingface.co/Qwen/Qwen2.5-14B-Instruct-GGUF/resolve/main/qwen2.5-14b-instruct-q4_k_m-00001-of-00003.gguf?download=true",
+                extraFiles = listOf(
+                    ModelFile("https://huggingface.co/Qwen/Qwen2.5-14B-Instruct-GGUF/resolve/main/qwen2.5-14b-instruct-q4_k_m-00002-of-00003.gguf?download=true", 3989),
+                    ModelFile("https://huggingface.co/Qwen/Qwen2.5-14B-Instruct-GGUF/resolve/main/qwen2.5-14b-instruct-q4_k_m-00003-of-00003.gguf?download=true", 1007),
+                ),
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+                license = "Apache-2.0",
+            ),
+            LlamaModel(
+                name = "Qwen 3 30B A3B Instruct 2507 Q4 KM",
+                multilingual = true,
+                sizeMb = 18557,
+                url = "https://huggingface.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF/resolve/main/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+                license = "Apache-2.0",
             ),
         )
     }
@@ -408,6 +470,13 @@ class ModelsRepository(private val service: ServiceClient) {
             settings.remove(legacyName)
         }
         return legacyPath
+    }
+
+    /** The generation model the user last loaded, so the same one is loaded again after a restart. */
+    fun getLastGenerateModelName(): String = Settings().getString(LAST_GENERATE_MODEL_KEY, "")
+
+    fun saveLastGenerateModelName(modelName: String) {
+        Settings().putString(LAST_GENERATE_MODEL_KEY, modelName)
     }
 
     fun saveModelPath(modelName: String, modelPath: String) {

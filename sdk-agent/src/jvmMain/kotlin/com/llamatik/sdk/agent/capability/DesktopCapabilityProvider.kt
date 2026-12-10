@@ -1,5 +1,6 @@
 package com.llamatik.sdk.agent.capability
 
+/** Calendar and reminders open an .ics file in the system calendar app; the user confirms the import there. */
 class DesktopCapabilityProvider : PlatformCapabilityProvider {
     override fun discoverCapabilities(): Set<Capability> = setOf(
         Capability(KnownCapabilities.CLIPBOARD, "Clipboard", true),
@@ -8,8 +9,8 @@ class DesktopCapabilityProvider : PlatformCapabilityProvider {
         Capability(KnownCapabilities.NOTIFICATIONS, "Notifications", false),
         Capability(KnownCapabilities.STORAGE, "Storage", true),
         Capability(KnownCapabilities.NETWORK, "Network", true),
-        Capability(KnownCapabilities.CALENDAR, "Calendar", false),
-        Capability(KnownCapabilities.REMINDERS, "Reminders", false),
+        Capability(KnownCapabilities.CALENDAR, "Calendar", true),
+        Capability(KnownCapabilities.REMINDERS, "Reminders", true),
         Capability(KnownCapabilities.CONTACTS, "Contacts", false),
         Capability(KnownCapabilities.SHARE, "Share", false),
         Capability(KnownCapabilities.OPEN_APPS, "Open Apps", false),

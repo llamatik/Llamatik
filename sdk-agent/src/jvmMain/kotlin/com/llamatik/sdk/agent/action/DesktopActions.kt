@@ -5,6 +5,10 @@ import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
 import java.io.File
 import java.net.URI
+import java.time.Instant
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 /** Desktop (JVM) platform actions. IDs match BuiltInToolDefinitions tool IDs. */
 
@@ -84,9 +88,76 @@ class DesktopOpenFileAction : Action {
     }
 }
 
+/**
+ * Writes the event to a temporary `.ics` file and opens it, which hands it to the system calendar app
+ * (Calendar.app on macOS). The user still confirms the import there, so the result says so.
+ */
+private suspend fun openAsCalendarEvent(
+    arguments: Map<String, String>,
+    alarmAtStart: Boolean,
+    defaultDurationMinutes: Int,
+    label: String,
+): ActionResult {
+    val title = arguments["title"] ?: return ActionResult.Failure("Missing title")
+    val date = arguments["date"] ?: return ActionResult.Failure("Missing date")
+    val time = arguments["time"]
+    val duration = arguments["duration_minutes"]?.toIntOrNull() ?: defaultDurationMinutes
+    return runCatching {
+        val uid = "${UUID.randomUUID()}@llamatik"
+        val stamp = DateTimeFormatter.ofPattern("yyyyMMdd'T'HHmmss'Z'").format(Instant.now().atZone(ZoneOffset.UTC))
+        val ics = IcsCalendar.event(title, date, time, duration, arguments["notes"], alarmAtStart, uid, stamp)
+        val file = File.createTempFile("llamatik-event-", ".ics").apply {
+            writeText(ics, Charsets.UTF_8)
+            deleteOnExit()
+        }
+        Desktop.getDesktop().open(file)
+        val whenText = if (time.isNullOrBlank()) date else "$date at $time"
+        ActionResult.Success(
+            "Opened '$title' ($whenText) in the calendar app as a $label. " +
+                "It is only added once the user confirms it there.",
+        )
+    }.getOrElse {
+        when (it) {
+            is IllegalArgumentException -> ActionResult.Failure(it.message ?: "Invalid event")
+            else -> ActionResult.Failure("Could not open the calendar app: ${it.message}")
+        }
+    }
+}
+
+private fun validateEvent(context: ActionContext, requireDate: Boolean): ActionValidationResult {
+    if (context.arguments["title"].isNullOrBlank())
+        return ActionValidationResult(false, "Missing required argument: title")
+    if (requireDate && context.arguments["date"].isNullOrBlank())
+        return ActionValidationResult(false, "Missing required argument: date")
+    return ActionValidationResult(true)
+}
+
+private fun canOpenFiles() = Desktop.isDesktopSupported() && Desktop.getDesktop().isSupported(Desktop.Action.OPEN)
+
+class DesktopCalendarAction : Action {
+    override val id = "calendar.create_event"
+    override fun isSupported() = canOpenFiles()
+    override fun requiredPermissions() = emptySet<String>()
+    override fun validate(context: ActionContext) = validateEvent(context, requireDate = true)
+    override suspend fun execute(context: ActionContext) =
+        openAsCalendarEvent(context.arguments, alarmAtStart = false, defaultDurationMinutes = 60, label = "calendar event")
+}
+
+/** A reminder is a short calendar event with an alarm at its start. */
+class DesktopReminderAction : Action {
+    override val id = "reminder.create"
+    override fun isSupported() = canOpenFiles()
+    override fun requiredPermissions() = emptySet<String>()
+    override fun validate(context: ActionContext) = validateEvent(context, requireDate = true)
+    override suspend fun execute(context: ActionContext) =
+        openAsCalendarEvent(context.arguments, alarmAtStart = true, defaultDurationMinutes = 15, label = "reminder")
+}
+
 fun desktopPlatformActions(): List<Action> = listOf(
     DesktopOpenUrlAction(),
     DesktopClipboardAction(),
     DesktopNotificationAction(),
     DesktopOpenFileAction(),
+    DesktopCalendarAction(),
+    DesktopReminderAction(),
 )

@@ -43,6 +43,7 @@ import com.llamatik.app.ui.icon.LlamatikIcons
 import com.llamatik.app.ui.theme.LlamatikTheme
 import com.llamatik.app.ui.theme.Typography
 import com.llamatik.host.EmbeddedServerState
+import kotlin.math.roundToInt
 
 class ShareDeviceScreen : Screen {
 
@@ -158,6 +159,10 @@ private fun SwitchCard(state: ShareDeviceState, loc: Localization, viewModel: Sh
                         Text("$it:${s.port}", style = Typography.get().titleMedium)
                     }
                     Text("${loc.shareDeviceRequests}: ${state.totalRequests} · ${loc.shareDeviceActiveRequests}: ${state.activeRequests}", style = Typography.get().bodySmall)
+                    // Live speed while generating for others; otherwise the last generation's average.
+                    val speed = if (state.tokensPerSecond > 0f) state.tokensPerSecond else state.lastTokensPerSecond
+                    val speedText = if (speed > 0f) "${formatTokensPerSecond(speed)} tok/s" else "–"
+                    Text("${loc.shareDeviceSpeed}: $speedText", style = Typography.get().bodySmall)
                 }
                 EmbeddedServerState.Starting -> Text(loc.shareDeviceStarting)
                 is EmbeddedServerState.Error ->
@@ -182,4 +187,9 @@ private fun ModelsCard(state: ShareDeviceState, loc: Localization) {
             }
         }
     }
+}
+
+private fun formatTokensPerSecond(value: Float): String {
+    val tenths = (value * 10).roundToInt()
+    return "${tenths / 10}.${tenths % 10}"
 }

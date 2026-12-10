@@ -40,13 +40,18 @@ class ModelDownloadWorker(
         setForeground(createForegroundInfo())
 
         val modelsDir = File(applicationContext.filesDir, "models").apply { mkdirs() }
+        val urls = inputData.getStringArray(KEY_URLS)
+        if (urls != null && urls.size > 1) {
+            return downloadSplit(modelId, modelsDir, urls, inputData.getLongArray(KEY_SIZES) ?: LongArray(0))
+        }
         val partFile = File(modelsDir, "$modelId.gguf.part")
         val finalFile = File(modelsDir, "$modelId.gguf")
 
         return try {
             setForeground(foreground(modelId, 0))
 
-            downloadResumable(url, partFile) { pct ->
+            downloadResumable(url, partFile) { written, total ->
+                val pct = if (total > 0) ((written * 100) / total).toInt().coerceIn(0, 100) else 0
                 setForeground(foreground(modelId, pct))
                 setProgress(workDataOf(KEY_PROGRESS to pct))
             }
@@ -66,10 +71,46 @@ class ModelDownloadWorker(
         }
     }
 
+    /**
+     * A model made of several files: each goes into a folder of its own under its original name, because
+     * the engine finds the other shards next to the first by name. A shard that is already complete (from an
+     * earlier attempt) is not fetched again. Returns the path of the first shard.
+     */
+    private suspend fun downloadSplit(modelId: String, modelsDir: File, urls: Array<String>, sizes: LongArray): Result {
+        val folder = File(modelsDir, modelId).apply { mkdirs() }
+        val totalEstimate = sizes.sum().coerceAtLeast(1L)
+        var finishedBytes = 0L
+        return try {
+            setForeground(foreground(modelId, 0))
+            urls.forEach { url ->
+                val name = url.substringBefore('?').substringBefore('#').substringAfterLast('/')
+                val finalFile = File(folder, name)
+                val partFile = File(folder, "$name.part")
+                if (!(finalFile.exists() && finalFile.length() > 0)) {
+                    downloadResumable(url, partFile) { written, _ ->
+                        val pct = (((finishedBytes + written) * 100) / totalEstimate).toInt().coerceIn(0, 99)
+                        setForeground(foreground(modelId, pct))
+                        setProgress(workDataOf(KEY_PROGRESS to pct))
+                    }
+                    if (!partFile.renameTo(finalFile)) {
+                        partFile.copyTo(finalFile, overwrite = true)
+                        partFile.delete()
+                    }
+                }
+                if (!finalFile.exists()) return Result.failure()
+                finishedBytes += finalFile.length()
+            }
+            val first = File(folder, urls.first().substringBefore('?').substringBefore('#').substringAfterLast('/'))
+            Result.success(workDataOf(KEY_PATH to first.absolutePath))
+        } catch (t: Throwable) {
+            if (t is OutOfMemoryError) Result.failure() else Result.retry()
+        }
+    }
+
     private suspend fun downloadResumable(
         url: String,
         partFile: File,
-        onProgress: suspend (Int) -> Unit
+        onProgress: suspend (written: Long, total: Long) -> Unit
     ): String = withContext(Dispatchers.IO) {
 
         val already = if (partFile.exists()) partFile.length() else 0L
@@ -113,10 +154,11 @@ class ModelDownloadWorker(
                         written += read
 
                         if (total > 0) {
+                            // Reported a whole percent at a time, so the notification is not updated for every buffer.
                             val pct = ((written * 100) / total).toInt().coerceIn(0, 100)
                             if (pct != lastPct) {
                                 lastPct = pct
-                                onProgress(pct)
+                                onProgress(written, total)
                             }
                         }
                     }
@@ -203,6 +245,8 @@ class ModelDownloadWorker(
         const val CHANNEL_ID = "model_downloads"
         const val KEY_MODEL_ID = "modelId"
         const val KEY_URL = "url"
+        const val KEY_URLS = "urls"
+        const val KEY_SIZES = "sizes"
         const val KEY_PROGRESS = "progress"
         const val KEY_PATH = "path"
         private const val NOTIFICATION_ID = 1001

@@ -51,7 +51,7 @@ class CreateCalendarEventTool(
     override val metadata = ToolMetadata(
         category = ToolCategory.CALENDAR,
         capabilities = setOf(ToolCapability.CALENDAR_WRITE),
-        supportedPlatforms = setOf(SupportedPlatform.ANDROID, SupportedPlatform.IOS),
+        supportedPlatforms = setOf(SupportedPlatform.ANDROID, SupportedPlatform.IOS, SupportedPlatform.JVM),
         requiresConfirmation = false,
         riskLevel = RiskLevel.LOW.name,
     )
@@ -74,7 +74,7 @@ class CreateReminderTool(
     override val metadata = ToolMetadata(
         category = ToolCategory.REMINDER,
         capabilities = setOf(ToolCapability.REMINDER_CREATE),
-        supportedPlatforms = setOf(SupportedPlatform.ANDROID, SupportedPlatform.IOS),
+        supportedPlatforms = setOf(SupportedPlatform.ANDROID, SupportedPlatform.IOS, SupportedPlatform.JVM),
         requiresConfirmation = false,
         riskLevel = RiskLevel.LOW.name,
     )
