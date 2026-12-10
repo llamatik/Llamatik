@@ -160,4 +160,25 @@ class ResumableDownloadTest {
         assertTrue(error.message.orEmpty().contains("BUFFER_UNDERFLOW") || error.message.orEmpty().contains("Connection closed"), error.message)
         assertEquals(3, seen.size)
     }
+
+    @Test
+    fun `a file left half way by an earlier run is carried on from its size`() = runTest {
+        val sink = MemorySink().also { it.bytes = data.copyOfRange(0, 1_200) }
+        client(sink) { _, _ -> rest(rangeStart(seen.last().range) ?: 0) }.downloadResumable(url, sink, startOffset = 1_200L, pause = {})
+
+        assertContentEquals(data, sink.bytes)
+        assertEquals("bytes=1200-", seen.single().range)
+        assertEquals(0, sink.resets)
+    }
+
+    @Test
+    fun `a file that is already complete is left alone when the server says nothing more can be sent`() = runTest {
+        val sink = MemorySink().also { it.bytes = data }
+        client(sink) { _, _ -> respond("", HttpStatusCode.RequestedRangeNotSatisfiable) }
+            .downloadResumable(url, sink, startOffset = data.size.toLong(), pause = {})
+
+        assertContentEquals(data, sink.bytes)
+        assertEquals(1, seen.size)
+        assertEquals(0, sink.resets)
+    }
 }

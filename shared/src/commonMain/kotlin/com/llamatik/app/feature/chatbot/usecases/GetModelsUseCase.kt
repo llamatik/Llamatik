@@ -127,6 +127,10 @@ class GetModelsUseCase(
             return@runCatching file
         }
 
+    /** Downloads all the files of a split model; the result is the path of the first one. */
+    suspend fun downloadSplitModel(model: LlamaModel, onProgress: (percent: Int) -> Unit): Result<String> =
+        runCatching { modelsRepository.downloadSplitModel(model, onProgress) }
+
     fun saveModelPath(modelName: String, modelPath: String): Result<Unit> =
         runCatching {
             modelsRepository.saveModelPath(modelName, modelPath)

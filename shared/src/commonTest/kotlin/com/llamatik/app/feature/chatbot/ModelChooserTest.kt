@@ -1,7 +1,9 @@
 package com.llamatik.app.feature.chatbot
 
 import com.llamatik.app.feature.chatbot.model.AgentSupport
+import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelChooser
+import com.llamatik.app.feature.chatbot.model.isSplit
 import com.llamatik.app.feature.chatbot.repositories.ModelsRepository
 import com.llamatik.app.platform.DeviceKind
 import com.llamatik.app.platform.DeviceProfile
@@ -75,13 +77,28 @@ class ModelChooserTest {
 
     @Test
     fun `models that cannot be a default are never chosen`() {
+        // A model under a license that forbids commercial use, even if it is the best fit.
+        val restricted = LlamaModel(
+            name = "Restricted 70B", url = "https://x/y-00001-of-00002.gguf", sizeMb = 100,
+            agentSupport = AgentSupport.Recommended, restrictedLicense = true,
+        )
         val everything = listOf(phone(2), phone(16), desktop(8), desktop(64, unified = true))
-            .flatMap { ModelChooser.rank(it, models) }.map { it.model }
-        // The 3B model has a non-commercial license; the others are too weak or are not text models.
+            .flatMap { ModelChooser.rank(it, models + restricted) }.map { it.model }
         assertFalse(everything.any { it.restrictedLicense })
+        // Too weak, or not text models.
         assertFalse(everything.any { it.agentSupport == AgentSupport.NotSuitable })
         assertFalse(everything.any { it.mmprojUrl != null || it.sdCapability != null })
-        assertTrue(models.any { it.restrictedLicense }, "the restricted model must still be in the catalog")
+    }
+
+    @Test
+    fun `a browser is never given a model made of several files`() {
+        val split = models.first { it.isSplit }
+        val smallSplit = split.copy(sizeMb = 100, extraFiles = split.extraFiles.map { it.copy(sizeMb = 10) })
+        val web = DeviceProfile(DeviceKind.Web, totalRamMb = 8 * 1024L, cores = 8, freeDiskMb = null)
+        assertFalse(ModelChooser.candidates(listOf(smallSplit), DeviceKind.Web).isNotEmpty())
+        // The same model is a candidate on a desktop.
+        assertTrue(ModelChooser.candidates(listOf(smallSplit), DeviceKind.Desktop).isNotEmpty())
+        assertFalse(ModelChooser.rank(web, listOf(smallSplit)).isNotEmpty())
     }
 
     @Test

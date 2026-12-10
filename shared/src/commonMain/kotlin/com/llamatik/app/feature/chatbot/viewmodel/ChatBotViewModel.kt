@@ -14,6 +14,9 @@ import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelCategory
 import com.llamatik.app.feature.chatbot.model.ModelChooser
 import com.llamatik.app.feature.chatbot.model.ModelSource
+import com.llamatik.app.feature.chatbot.model.SplitGguf
+import com.llamatik.app.feature.chatbot.model.allFiles
+import com.llamatik.app.feature.chatbot.model.isSplit
 import com.llamatik.app.feature.chatbot.model.isVlm
 import com.llamatik.app.feature.chatbot.model.rememberedFirst
 import com.llamatik.app.feature.chatbot.repositories.ChatHistoryRepository
@@ -50,6 +53,7 @@ import com.llamatik.app.platform.AppStorage
 import com.llamatik.app.platform.DeviceInfo
 import com.llamatik.app.platform.ImageSaver
 import com.llamatik.app.platform.LlamatikTempFile
+import com.llamatik.app.platform.ModelStorage
 import com.llamatik.app.platform.PlatformInfo
 import com.llamatik.app.platform.RootNavigatorRepository
 import com.llamatik.app.platform.ServiceClient
@@ -316,8 +320,15 @@ class ChatBotViewModel(
             runCatching { getModelsUseCase.saveModelPath(model.name, migrated) }
         }
 
+        // A split model works only with all its files. A missing one leaves the model "not downloaded"; the
+        // files that are there are kept, so downloading it again carries on instead of starting over.
+        if (model.isSplit && !allShardsPresent(migrated)) return null
+
         return migrated
     }
+
+    private fun allShardsPresent(firstShardPath: String): Boolean =
+        ModelStorage.isSupported && SplitGguf.shardPaths(firstShardPath).all { ModelStorage.exists(it) }
 
     private fun resolveAndMigrateMmprojPath(model: LlamaModel): String? {
         val mmprojKey = "${model.name}_mmproj"
@@ -726,7 +737,7 @@ class ChatBotViewModel(
         val resolver = HuggingFaceResolver(ServiceClient.httpClient)
         var chosen: LlamaModel? = null
         for (candidate in ranked.take(MAX_DEFAULT_LOOKUPS)) {
-            when (val found = resolver.lookup(candidate.model.url)) {
+            when (val found = resolver.lookupAll(candidate.model.allFiles.map { it.url })) {
                 is HfLookup.Found -> { chosen = candidate.model.copy(sizeMb = found.sizeMb); break }
                 HfLookup.Unavailable -> { chosen = candidate.model; break }
                 HfLookup.Missing, HfLookup.Gated -> Logger.w { "LlamaVM - skipping ${candidate.model.name}: not available on Hugging Face" }
@@ -752,16 +763,24 @@ class ChatBotViewModel(
 
         updateDownload(url) { it.copy(inProgress = true, progress = 0, done = false, error = null) }
 
-        getModelsUseCase.downloadModel(url) { bytes, totalBytes ->
-            val progress = if (totalBytes > 0) {
-                ((bytes.toFloat() / totalBytes.toFloat()) * 100f).toInt()
-            } else 0
-            updateDownload(url) { it.copy(inProgress = true, progress = progress) }
-            _state.value = _state.value.copy(initialSetupProgress = progress)
-        }.onSuccess { tempFile ->
+        val download: Result<String> = if (defaultModel.isSplit) {
+            // Several files, kept together under their own names in a folder (see SplitGguf).
+            getModelsUseCase.downloadSplitModel(defaultModel) { progress ->
+                updateDownload(url) { it.copy(inProgress = true, progress = progress) }
+                _state.value = _state.value.copy(initialSetupProgress = progress)
+            }
+        } else {
+            getModelsUseCase.downloadModel(url) { bytes, totalBytes ->
+                val progress = if (totalBytes > 0) {
+                    ((bytes.toFloat() / totalBytes.toFloat()) * 100f).toInt()
+                } else 0
+                updateDownload(url) { it.copy(inProgress = true, progress = progress) }
+                _state.value = _state.value.copy(initialSetupProgress = progress)
+            }.map { it.absolutePath() }
+        }
+        download.onSuccess { downloadedPath ->
             Logger.d("LlamaVM - initial setup download finished for ${defaultModel.name}")
 
-            val downloadedPath = tempFile.absolutePath()
             val persistedPath = persistedPathForDownloadedModel(defaultModel, downloadedPath)
 
             getModelsUseCase.saveModelPath(defaultModel.name, persistedPath)
@@ -2027,11 +2046,13 @@ class ChatBotViewModel(
                 if (!path.isNullOrEmpty() && model.source != ModelSource.UserImported) {
                     Logger.d("LlamaVM - delete model file at $path")
                     try {
-                        LlamatikTempFile(model.name).delete(path)
+                        if (!model.isSplit) LlamatikTempFile(model.name).delete(path)
                     } catch (e: Throwable) {
                         Logger.e(e) { "LlamaVM - failed to delete file at $path" }
                     }
                 }
+
+                if (model.isSplit) deleteSplitFiles(model)
 
                 getModelsUseCase.deleteModelPath(model)
                 if (model.source == ModelSource.CustomUrlDownload || model.source == ModelSource.UserImported) {
@@ -2076,6 +2097,20 @@ class ChatBotViewModel(
                 Logger.e(t) { "LlamaVM - error deleting model ${model.name}" }
             }
         }
+    }
+
+    /**
+     * Removes every file of a split model, finished or half downloaded, and the folder they were in. It goes
+     * by the file names in the catalog, not by a saved path, because a download that was never finished has none.
+     */
+    private fun deleteSplitFiles(model: LlamaModel) {
+        val root = ModelStorage.modelsDirectory() ?: return
+        val folder = "$root/${SplitGguf.folderName(model.name)}"
+        model.allFiles.map { SplitGguf.fileNameOf(it.url) }.forEach { name ->
+            ModelStorage.delete("$folder/$name")
+            ModelStorage.delete("$folder/$name.part")
+        }
+        ModelStorage.deleteFolderIfEmpty(folder)
     }
 
     fun onUnloadModel(model: LlamaModel, category: ModelCategory) {

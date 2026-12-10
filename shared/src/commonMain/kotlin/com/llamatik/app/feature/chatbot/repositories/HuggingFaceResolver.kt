@@ -48,6 +48,20 @@ class HuggingFaceResolver(
     /** `https://huggingface.co/{owner}/{repo}/resolve/{revision}/{file}` taken apart. */
     data class FileRef(val repo: String, val revision: String, val file: String)
 
+    /**
+     * A model made of several files: every one has to be there. The size is the sum, and the result is the
+     * first thing that is wrong (missing or gated), then "unavailable", then found.
+     */
+    suspend fun lookupAll(urls: List<String>): HfLookup {
+        val results = urls.map { lookup(it) }
+        return when {
+            results.any { it == HfLookup.Missing } -> HfLookup.Missing
+            results.any { it == HfLookup.Gated } -> HfLookup.Gated
+            results.any { it == HfLookup.Unavailable } -> HfLookup.Unavailable
+            else -> HfLookup.Found(results.filterIsInstance<HfLookup.Found>().sumOf { it.sizeMb })
+        }
+    }
+
     suspend fun lookup(url: String): HfLookup {
         val ref = parse(url) ?: return HfLookup.Unavailable
         return try {

@@ -1,6 +1,9 @@
 package com.llamatik.app.feature.chatbot
 
 import com.llamatik.app.feature.chatbot.model.AgentSupport
+import com.llamatik.app.feature.chatbot.model.SplitGguf
+import com.llamatik.app.feature.chatbot.model.allFiles
+import com.llamatik.app.feature.chatbot.model.isSplit
 import com.llamatik.app.feature.chatbot.model.rememberedFirst
 import com.llamatik.app.feature.chatbot.repositories.ModelsRepository
 import com.llamatik.app.platform.ServiceClient
@@ -35,7 +38,7 @@ class ModelCatalogTest {
         // Qwen 3 starts with a reasoning block the agent cannot read yet.
         assertEquals(AgentSupport.NotSuitable, rating("Qwen 3 1.7B Q8"))
         // The Qwen 2.5 Instruct models answer directly.
-        assertEquals(AgentSupport.Recommended, rating("Qwen 2.5 3B Instruct Q4 KM"))
+        assertEquals(AgentSupport.Recommended, rating("Qwen 2.5 7B Instruct Q4 KM"))
         assertEquals(AgentSupport.Basic, rating("Qwen 2.5 1.5B Instruct Q8_0"))
         assertEquals(AgentSupport.Basic, rating("Qwen 2.5 1.5B Instruct Q4 KM"))
     }
@@ -46,32 +49,46 @@ class ModelCatalogTest {
         assertEquals("Gemma 3 1B Instruct Q4 KM", models.first().name)
         assertEquals(
             listOf(
-                "Qwen 2.5 3B Instruct Q4 KM", "Qwen 2.5 1.5B Instruct Q8_0", "Qwen 2.5 1.5B Instruct Q4 KM",
+                "Qwen 2.5 1.5B Instruct Q8_0", "Qwen 2.5 1.5B Instruct Q4 KM",
                 "Qwen 3 4B Instruct 2507 Q4 KM", "Qwen 2.5 7B Instruct Q4 KM", "Qwen 2.5 14B Instruct Q4 KM",
                 "Qwen 3 30B A3B Instruct 2507 Q4 KM",
             ),
-            models.takeLast(7).map { it.name },
+            models.takeLast(6).map { it.name },
         )
     }
 
     @Test
-    fun `only the Qwen 3B model has a license that forbids commercial use`() {
-        // Its Qwen Research License is not Apache-2.0, so it is listed (people already have it) but never recommended.
-        assertEquals(listOf("Qwen 2.5 3B Instruct Q4 KM"), models.filter { it.restrictedLicense }.map { it.name })
-        // The models added for larger devices are all Apache-2.0.
-        models.takeLast(6).filter { it.name != "Qwen 2.5 3B Instruct Q4 KM" }
-            .forEach { assertEquals("Apache-2.0", it.license, it.name) }
+    fun `no model in the catalog has a license that forbids commercial use`() {
+        // The Qwen 2.5 3B model (Qwen Research License) was removed for that reason.
+        assertTrue(models.none { it.restrictedLicense })
+        assertTrue(models.none { it.name.contains("3B Instruct Q4 KM") })
+        models.takeLast(6).forEach { assertEquals("Apache-2.0", it.license, it.name) }
+    }
+
+    @Test
+    fun `a model made of several files lists them as shards one to N, with sizes that add up`() {
+        val split = models.filter { it.isSplit }
+        assertEquals(listOf("Qwen 2.5 7B Instruct Q4 KM", "Qwen 2.5 14B Instruct Q4 KM"), split.map { it.name })
+        split.forEach { model ->
+            val urls = model.allFiles.map { it.url }
+            assertTrue(SplitGguf.isConsistent(urls), model.name)
+            assertTrue(SplitGguf.parse(SplitGguf.fileNameOf(model.url))?.index == 1, "${model.name}: url must be the first shard")
+            assertEquals(model.sizeMb, model.allFiles.sumOf { it.sizeMb }, model.name)
+            assertTrue(model.allFiles.all { it.sizeMb > 0 }, model.name)
+        }
+        // Single-file models are not split.
+        assertTrue(models.filter { !it.isSplit }.all { it.extraFiles.isEmpty() })
     }
 
     @Test
     fun `the model loaded last time is loaded first after a restart`() {
         // Gemma is first in the catalog, so without this a chosen Qwen model was replaced by it at every start.
-        val ordered = models.rememberedFirst("Qwen 2.5 3B Instruct Q4 KM")
-        assertEquals("Qwen 2.5 3B Instruct Q4 KM", ordered.first().name)
+        val ordered = models.rememberedFirst("Qwen 2.5 7B Instruct Q4 KM")
+        assertEquals("Qwen 2.5 7B Instruct Q4 KM", ordered.first().name)
         assertEquals(models.size, ordered.size)
         assertEquals(models.map { it.name }.toSet(), ordered.map { it.name }.toSet())
         // The rest keep their order.
-        assertEquals(models.map { it.name }.filter { it != "Qwen 2.5 3B Instruct Q4 KM" }, ordered.drop(1).map { it.name })
+        assertEquals(models.map { it.name }.filter { it != "Qwen 2.5 7B Instruct Q4 KM" }, ordered.drop(1).map { it.name })
     }
 
     @Test

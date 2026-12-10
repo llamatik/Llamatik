@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import com.llamatik.app.feature.chatbot.model.AgentSupport
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.SdCapability
+import com.llamatik.app.feature.chatbot.model.formatModelSize
 import com.llamatik.app.feature.chatbot.model.totalSizeMb
 import com.llamatik.app.localization.getCurrentLocalization
 import com.llamatik.app.ui.theme.Typography
@@ -136,7 +137,11 @@ fun ModelRow(
             Column(Modifier.weight(1f)) {
                 Text(model.name, style = Typography.get().labelLarge)
                 val totalMb = model.totalSizeMb
-                val sizeText = if (totalMb > model.sizeMb) "$totalMb MB ${localization.modelSizeTotal} (${model.sizeMb} MB ${localization.modelSizeModel})" else "$totalMb MB"
+                val sizeText = if (totalMb > model.sizeMb) {
+                    "${formatModelSize(totalMb)} ${localization.modelSizeTotal} (${formatModelSize(model.sizeMb)} ${localization.modelSizeModel})"
+                } else {
+                    formatModelSize(totalMb)
+                }
                 Text(sizeText, style = Typography.get().labelSmall)
                 if (isCurrent && capabilities != null && (capabilities.vision || capabilities.audio)) {
                     Spacer(Modifier.height(4.dp))

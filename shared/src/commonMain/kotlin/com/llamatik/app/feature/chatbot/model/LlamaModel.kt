@@ -31,6 +31,9 @@ enum class AgentSupport {
     NotSuitable,
 }
 
+/** One file of a model that comes in several (see [LlamaModel.extraFiles]). */
+data class ModelFile(val url: String, val sizeMb: Int)
+
 data class LlamaModel(
     val name: String,
     val url: String,
@@ -58,6 +61,10 @@ data class LlamaModel(
     val multilingual: Boolean? = null,
     // How well this model works as the agent (null = unknown / not applicable)
     val agentSupport: AgentSupport? = null,
+    // The other files of a split GGUF model. [url] is the first shard, the one that is loaded; the engine finds
+    // the rest next to it by name, so all shards must be kept together with their original names.
+    // [sizeMb] is the size of all of them.
+    val extraFiles: List<ModelFile> = emptyList(),
     // License name, and whether it restricts commercial use (such models are never chosen as a default)
     val license: String? = null,
     val restrictedLicense: Boolean = false,
@@ -73,5 +80,12 @@ data class LlamaModel(
 )
 
 val LlamaModel.isVlm: Boolean get() = mmprojUrl != null
+
+/** The model is made of several files. */
+val LlamaModel.isSplit: Boolean get() = extraFiles.isNotEmpty()
+
+/** Every file of the model in order, first shard first, with its own size. */
+val LlamaModel.allFiles: List<ModelFile>
+    get() = listOf(ModelFile(url, sizeMb - extraFiles.sumOf { it.sizeMb })) + extraFiles
 val LlamaModel.isUserImported: Boolean get() = source == ModelSource.UserImported
 val LlamaModel.totalSizeMb: Int get() = sizeMb + mmprojSizeMb + vaeSizeMb + t5xxlSizeMb + clipVisionSizeMb

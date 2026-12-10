@@ -15,7 +15,7 @@ data class ModelRecommendation(
  * Picks the text model to download first for a device.
  *
  * Only models that can run the agent are considered (rated recommended or basic), and never one whose
- * license restricts commercial use. Among those that fit, the better agent rating wins, then the larger
+ * license restricts commercial use (or, in a browser, one that is split into several files). Among those that fit, the better agent rating wins, then the larger
  * model, since within the allow-list size follows quality.
  *
  * "Fits" follows the estimate used by canirun.ai: the weights take their file size plus 10%, and the
@@ -61,9 +61,11 @@ object ModelChooser {
     fun requiredMb(model: LlamaModel): Long = (model.sizeMb * WEIGHTS_OVERHEAD).toLong() + RUNTIME_OVERHEAD_MB
 
     /** Models that can be a default: text models that can run the agent and may be used commercially. */
-    fun candidates(models: List<LlamaModel>): List<LlamaModel> = models.filter {
+    fun candidates(models: List<LlamaModel>, kind: DeviceKind): List<LlamaModel> = models.filter {
         (it.agentSupport == AgentSupport.Recommended || it.agentSupport == AgentSupport.Basic) &&
-            !it.restrictedLicense && !it.isVlm && it.sdCapability == null
+            !it.restrictedLicense && !it.isVlm && it.sdCapability == null &&
+            // The browser keeps models in a key-value store by name and cannot keep several files together.
+            !(it.isSplit && kind == DeviceKind.Web)
     }
 
     /**
@@ -72,7 +74,7 @@ object ModelChooser {
      */
     fun rank(profile: DeviceProfile, models: List<LlamaModel>): List<ModelRecommendation> {
         val budget = budgetMb(profile)
-        val judged = candidates(models).map { model ->
+        val judged = candidates(models, profile.kind).map { model ->
             val required = requiredMb(model)
             val diskOk = profile.freeDiskMb?.let { model.sizeMb * DISK_MARGIN <= it } ?: true
             ModelRecommendation(model, required, budget, fits = required <= budget && diskOk)
