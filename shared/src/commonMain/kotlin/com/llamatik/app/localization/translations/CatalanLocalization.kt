@@ -370,6 +370,8 @@ internal object CatalanLocalization : Localization {
     override val modelAgentRecommended = "Agent: recomanat"
     override val modelAgentBasic = "Agent: bàsic"
     override val modelAgentNotSuitable = "No apte per a agent"
+    override val modelRecommendedForDevice = "Recomanat per a aquest dispositiu"
+    override val modelLicenseRestricted = "Llicència no comercial"
     override val webSearchTitle = "Cerca web"
     override val webSearchDescription = "Permet que l'assistent cerqui a internet i llegeixi pàgines web. El text de la cerca s'envia al cercador."
     override val webSearchEngine = "Cercador"

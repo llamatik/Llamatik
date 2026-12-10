@@ -369,6 +369,8 @@ internal object JapaneseLocalization : Localization {
     override val modelAgentRecommended = "エージェント: 推奨"
     override val modelAgentBasic = "エージェント: 基本"
     override val modelAgentNotSuitable = "エージェント非推奨"
+    override val modelRecommendedForDevice = "このデバイスにおすすめ"
+    override val modelLicenseRestricted = "非商用ライセンス"
     override val webSearchTitle = "ウェブ検索"
     override val webSearchDescription = "アシスタントがインターネットを検索し、ウェブページを読めるようにします。検索テキストは検索エンジンに送信されます。"
     override val webSearchEngine = "検索エンジン"

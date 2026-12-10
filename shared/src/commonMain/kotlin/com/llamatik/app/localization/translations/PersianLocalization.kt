@@ -369,6 +369,8 @@ internal object PersianLocalization : Localization {
     override val modelAgentRecommended = "عامل: توصیه‌شده"
     override val modelAgentBasic = "عامل: پایه"
     override val modelAgentNotSuitable = "نامناسب برای عامل"
+    override val modelRecommendedForDevice = "پیشنهادی برای این دستگاه"
+    override val modelLicenseRestricted = "مجوز غیرتجاری"
     override val webSearchTitle = "جستجوی وب"
     override val webSearchDescription = "به دستیار اجازه می‌دهد در اینترنت جستجو کند و صفحه‌های وب را بخواند. متن جستجو برای موتور جستجو ارسال می‌شود."
     override val webSearchEngine = "موتور جستجو"

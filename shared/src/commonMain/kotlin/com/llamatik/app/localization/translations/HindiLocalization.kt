@@ -369,6 +369,8 @@ internal object HindiLocalization : Localization {
     override val modelAgentRecommended = "एजेंट: अनुशंसित"
     override val modelAgentBasic = "एजेंट: बुनियादी"
     override val modelAgentNotSuitable = "एजेंट के लिए उपयुक्त नहीं"
+    override val modelRecommendedForDevice = "इस डिवाइस के लिए अनुशंसित"
+    override val modelLicenseRestricted = "गैर-व्यावसायिक लाइसेंस"
     override val webSearchTitle = "वेब खोज"
     override val webSearchDescription = "असिस्टेंट को इंटरनेट पर खोजने और वेब पेज पढ़ने की अनुमति देता है। खोज का टेक्स्ट सर्च इंजन को भेजा जाता है।"
     override val webSearchEngine = "सर्च इंजन"

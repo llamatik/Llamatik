@@ -9,16 +9,18 @@ import com.llamatik.app.feature.agent.ChatAgentCoordinator
 import com.llamatik.app.feature.agent.ToolCallParser
 import com.llamatik.app.feature.chatbot.download.DownloadEvent
 import com.llamatik.app.feature.chatbot.download.ModelDownloadOrchestrator
-import com.llamatik.app.feature.chatbot.model.DefaultGenerateModel
 import com.llamatik.app.feature.chatbot.model.GenerateSettings
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelCategory
+import com.llamatik.app.feature.chatbot.model.ModelChooser
 import com.llamatik.app.feature.chatbot.model.ModelSource
 import com.llamatik.app.feature.chatbot.model.isVlm
 import com.llamatik.app.feature.chatbot.model.rememberedFirst
 import com.llamatik.app.feature.chatbot.repositories.ChatHistoryRepository
 import com.llamatik.app.feature.chatbot.repositories.ChatSession
 import com.llamatik.app.feature.chatbot.repositories.ChatSessionSummary
+import com.llamatik.app.feature.chatbot.repositories.HfLookup
+import com.llamatik.app.feature.chatbot.repositories.HuggingFaceResolver
 import com.llamatik.app.feature.chatbot.repositories.PersistedAuthor
 import com.llamatik.app.feature.chatbot.repositories.PersistedChatMessage
 import com.llamatik.app.feature.chatbot.usecases.GetModelsUseCase
@@ -45,10 +47,12 @@ import com.llamatik.app.localization.getLanguageCode
 import com.llamatik.app.localization.getLanguageName
 import com.llamatik.app.platform.AppDispatchersIO
 import com.llamatik.app.platform.AppStorage
+import com.llamatik.app.platform.DeviceInfo
 import com.llamatik.app.platform.ImageSaver
 import com.llamatik.app.platform.LlamatikTempFile
 import com.llamatik.app.platform.PlatformInfo
 import com.llamatik.app.platform.RootNavigatorRepository
+import com.llamatik.app.platform.ServiceClient
 import com.llamatik.app.platform.VideoSaver
 import com.llamatik.app.platform.decodeImageBytesToRgba
 import com.llamatik.app.platform.extractPdfText
@@ -109,6 +113,9 @@ import kotlin.time.Clock.System
 import kotlin.time.ExperimentalTime
 
 private const val SERVER_RECONNECT_ATTEMPTS = 4
+
+/** How many of the best-fitting models are checked on Hugging Face before the first download. */
+private const val MAX_DEFAULT_LOOKUPS = 4
 private const val PRIVACY_CHATBOT_VIEWED_KEY = "privacy_chatbot_viewed_key"
 private const val INITIAL_DOWNLOAD_REQUESTED_KEY = "initial_download_requested_key"
 private const val USER_SKIPPED_SETUP_KEY = "user_skipped_setup_key"
@@ -615,7 +622,11 @@ class ChatBotViewModel(
                         if (!path.isNullOrBlank()) m.copy(localPath = path, fileName = path) else m
                     }
 
-                    _state.value = _state.value.copy(generateModels = normalized, isGenerateModelLoading = false)
+                    val recommended = ModelChooser.recommend(DeviceInfo.profile(), normalized)?.model?.name
+                    _state.value = _state.value.copy(
+                        generateModels = normalized.map { it.copy(recommendedForDevice = it.name == recommended) },
+                        isGenerateModelLoading = false,
+                    )
 
                     val userSkipped = settings.getBoolean(USER_SKIPPED_SETUP_KEY, false)
                     if (hasAcceptedPrivacy && !userSkipped) {
@@ -708,10 +719,27 @@ class ChatBotViewModel(
         }
         if (hasLocal) return
 
-        // A model that can run the agent: smaller on phones, larger on desktop and the web.
-        val defaultModel = models.firstOrNull { it.name == DefaultGenerateModel.nameFor(PlatformInfo.isMobile) }
-            ?: models.firstOrNull { it.name.contains("gemma 3", ignoreCase = true) || it.name.contains("gemma3", ignoreCase = true) }
+        // The best model that can run the agent and fits this device. Hugging Face is asked whether the file
+        // is still there (renamed or deleted files are skipped); offline, the catalog's own details are used.
+        val profile = DeviceInfo.profile()
+        val ranked = ModelChooser.rank(profile, models)
+        val resolver = HuggingFaceResolver(ServiceClient.httpClient)
+        var chosen: LlamaModel? = null
+        for (candidate in ranked.take(MAX_DEFAULT_LOOKUPS)) {
+            when (val found = resolver.lookup(candidate.model.url)) {
+                is HfLookup.Found -> { chosen = candidate.model.copy(sizeMb = found.sizeMb); break }
+                HfLookup.Unavailable -> { chosen = candidate.model; break }
+                HfLookup.Missing, HfLookup.Gated -> Logger.w { "LlamaVM - skipping ${candidate.model.name}: not available on Hugging Face" }
+            }
+        }
+        val defaultModel = chosen
+            ?: ranked.firstOrNull()?.model
+            ?: models.firstOrNull { it.name.contains("gemma 3", ignoreCase = true) }
             ?: models.first()
+        Logger.d {
+            "LlamaVM - device $profile, budget ${ModelChooser.budgetMb(profile)} MB: chose ${defaultModel.name} " +
+                "(needs ${ModelChooser.requiredMb(defaultModel)} MB)"
+        }
 
         val url = defaultModel.url
         Logger.d("LlamaVM - initial setup: downloading default generate model ${defaultModel.name}")

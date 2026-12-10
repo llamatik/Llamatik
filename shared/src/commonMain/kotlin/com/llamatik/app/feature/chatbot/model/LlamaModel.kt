@@ -58,6 +58,11 @@ data class LlamaModel(
     val multilingual: Boolean? = null,
     // How well this model works as the agent (null = unknown / not applicable)
     val agentSupport: AgentSupport? = null,
+    // License name, and whether it restricts commercial use (such models are never chosen as a default)
+    val license: String? = null,
+    val restrictedLicense: Boolean = false,
+    // The model the app picked for this device (see ModelChooser)
+    val recommendedForDevice: Boolean = false,
     // SD companion files for video models (VAE, T5 text encoder, CLIP vision)
     val vaeUrl: String? = null,
     val vaeSizeMb: Int = 0,

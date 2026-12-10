@@ -370,6 +370,8 @@ internal object RussianLocalization : Localization {
     override val modelAgentRecommended = "Агент: рекомендуется"
     override val modelAgentBasic = "Агент: базовый"
     override val modelAgentNotSuitable = "Не для агента"
+    override val modelRecommendedForDevice = "Рекомендуется для этого устройства"
+    override val modelLicenseRestricted = "Некоммерческая лицензия"
     override val webSearchTitle = "Поиск в интернете"
     override val webSearchDescription = "Позволяет ассистенту искать в интернете и читать веб-страницы. Текст запроса отправляется поисковой системе."
     override val webSearchEngine = "Поисковая система"

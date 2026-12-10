@@ -1,7 +1,6 @@
 package com.llamatik.app.feature.chatbot
 
 import com.llamatik.app.feature.chatbot.model.AgentSupport
-import com.llamatik.app.feature.chatbot.model.DefaultGenerateModel
 import com.llamatik.app.feature.chatbot.model.rememberedFirst
 import com.llamatik.app.feature.chatbot.repositories.ModelsRepository
 import com.llamatik.app.platform.ServiceClient
@@ -42,25 +41,26 @@ class ModelCatalogTest {
     }
 
     @Test
-    fun `the default model exists, can run the agent, and suits the device`() {
-        val mobile = models.first { it.name == DefaultGenerateModel.nameFor(isMobile = true) }
-        val desktop = models.first { it.name == DefaultGenerateModel.nameFor(isMobile = false) }
-
-        assertTrue(mobile.agentSupport != AgentSupport.NotSuitable)
-        assertEquals(AgentSupport.Recommended, desktop.agentSupport)
-        // A phone should not be asked to download the larger model by default.
-        assertTrue(mobile.sizeMb < desktop.sizeMb)
-        assertTrue(mobile.sizeMb <= 1_200, "${mobile.sizeMb} MB is a lot for a phone default")
-    }
-
-    @Test
     fun `new models were added after the existing ones so startup keeps loading the same model`() {
         // The model loaded at start is the first downloaded one in this order.
         assertEquals("Gemma 3 1B Instruct Q4 KM", models.first().name)
         assertEquals(
-            listOf("Qwen 2.5 3B Instruct Q4 KM", "Qwen 2.5 1.5B Instruct Q8_0", "Qwen 2.5 1.5B Instruct Q4 KM"),
-            models.takeLast(3).map { it.name },
+            listOf(
+                "Qwen 2.5 3B Instruct Q4 KM", "Qwen 2.5 1.5B Instruct Q8_0", "Qwen 2.5 1.5B Instruct Q4 KM",
+                "Qwen 3 4B Instruct 2507 Q4 KM", "Qwen 2.5 7B Instruct Q4 KM", "Qwen 2.5 14B Instruct Q4 KM",
+                "Qwen 3 30B A3B Instruct 2507 Q4 KM",
+            ),
+            models.takeLast(7).map { it.name },
         )
+    }
+
+    @Test
+    fun `only the Qwen 3B model has a license that forbids commercial use`() {
+        // Its Qwen Research License is not Apache-2.0, so it is listed (people already have it) but never recommended.
+        assertEquals(listOf("Qwen 2.5 3B Instruct Q4 KM"), models.filter { it.restrictedLicense }.map { it.name })
+        // The models added for larger devices are all Apache-2.0.
+        models.takeLast(6).filter { it.name != "Qwen 2.5 3B Instruct Q4 KM" }
+            .forEach { assertEquals("Apache-2.0", it.license, it.name) }
     }
 
     @Test

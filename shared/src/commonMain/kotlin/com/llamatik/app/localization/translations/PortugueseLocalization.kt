@@ -366,6 +366,8 @@ internal object PortugueseLocalization : Localization {
     override val modelAgentRecommended = "Agente: recomendado"
     override val modelAgentBasic = "Agente: básico"
     override val modelAgentNotSuitable = "Não indicado para agente"
+    override val modelRecommendedForDevice = "Recomendado para este dispositivo"
+    override val modelLicenseRestricted = "Licença não comercial"
     override val webSearchTitle = "Pesquisa na web"
     override val webSearchDescription = "Permite que o assistente pesquise na internet e leia páginas web. O texto da pesquisa é enviado ao mecanismo de busca."
     override val webSearchEngine = "Mecanismo de busca"

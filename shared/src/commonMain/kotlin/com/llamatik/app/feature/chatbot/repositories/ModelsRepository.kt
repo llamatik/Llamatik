@@ -2,7 +2,6 @@ package com.llamatik.app.feature.chatbot.repositories
 
 import co.touchlab.kermit.Logger
 import com.llamatik.app.feature.chatbot.model.AgentSupport
-import com.llamatik.app.feature.chatbot.model.DefaultGenerateModel
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelCategory
 import com.llamatik.app.feature.chatbot.model.ModelSource
@@ -196,13 +195,16 @@ class ModelsRepository(private val service: ServiceClient) {
             // Qwen 2.5 Instruct: answers directly (no reasoning block) and was trained for tool calling and
             // JSON output. Q4 or better; the Q2 entry above is too compressed to keep a strict format.
             LlamaModel(
-                name = DefaultGenerateModel.DESKTOP_AND_WEB,
+                name = "Qwen 2.5 3B Instruct Q4 KM",
                 multilingual = true,
                 sizeMb = 2105,
                 url = "https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf?download=true",
                 template = QwenChat,
                 systemPrompt = localization.defaultSystemPrompt.trimIndent(),
                 agentSupport = AgentSupport.Recommended,
+                // Qwen Research License: not for commercial use, so it is listed but never recommended.
+                license = "Qwen Research",
+                restrictedLicense = true,
             ),
             LlamaModel(
                 name = "Qwen 2.5 1.5B Instruct Q8_0",
@@ -212,15 +214,59 @@ class ModelsRepository(private val service: ServiceClient) {
                 template = QwenChat,
                 systemPrompt = localization.defaultSystemPrompt.trimIndent(),
                 agentSupport = AgentSupport.Basic,
+                license = "Apache-2.0",
             ),
             LlamaModel(
-                name = DefaultGenerateModel.MOBILE,
+                name = "Qwen 2.5 1.5B Instruct Q4 KM",
                 multilingual = true,
                 sizeMb = 1117,
                 url = "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf?download=true",
                 template = QwenChat,
                 systemPrompt = localization.defaultSystemPrompt.trimIndent(),
                 agentSupport = AgentSupport.Basic,
+                license = "Apache-2.0",
+            ),
+            // Larger Apache-2.0 models for devices with the memory for them (see ModelChooser). Single-file
+            // quantizations only: the downloader does not handle split GGUF files.
+            LlamaModel(
+                name = "Qwen 3 4B Instruct 2507 Q4 KM",
+                multilingual = true,
+                sizeMb = 2497,
+                url = "https://huggingface.co/unsloth/Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen3-4B-Instruct-2507-Q4_K_M.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+                license = "Apache-2.0",
+            ),
+            LlamaModel(
+                name = "Qwen 2.5 7B Instruct Q4 KM",
+                multilingual = true,
+                sizeMb = 4683,
+                url = "https://huggingface.co/bartowski/Qwen2.5-7B-Instruct-GGUF/resolve/main/Qwen2.5-7B-Instruct-Q4_K_M.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+                license = "Apache-2.0",
+            ),
+            LlamaModel(
+                name = "Qwen 2.5 14B Instruct Q4 KM",
+                multilingual = true,
+                sizeMb = 8988,
+                url = "https://huggingface.co/bartowski/Qwen2.5-14B-Instruct-GGUF/resolve/main/Qwen2.5-14B-Instruct-Q4_K_M.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+                license = "Apache-2.0",
+            ),
+            LlamaModel(
+                name = "Qwen 3 30B A3B Instruct 2507 Q4 KM",
+                multilingual = true,
+                sizeMb = 18557,
+                url = "https://huggingface.co/unsloth/Qwen3-30B-A3B-Instruct-2507-GGUF/resolve/main/Qwen3-30B-A3B-Instruct-2507-Q4_K_M.gguf?download=true",
+                template = QwenChat,
+                systemPrompt = localization.defaultSystemPrompt.trimIndent(),
+                agentSupport = AgentSupport.Recommended,
+                license = "Apache-2.0",
             ),
         )
     }

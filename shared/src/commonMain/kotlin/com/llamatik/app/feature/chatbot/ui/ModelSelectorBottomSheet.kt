@@ -168,7 +168,8 @@ fun ModelRow(
                         }
                     }
                 }
-                if (model.sdCapability != null || model.mobileSuitability != null || model.multilingual != null || model.agentSupport != null) {
+                if (model.sdCapability != null || model.mobileSuitability != null || model.multilingual != null || model.agentSupport != null ||
+                    model.recommendedForDevice || model.restrictedLicense) {
                     Spacer(Modifier.height(4.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -215,6 +216,28 @@ fun ModelRow(
                                         MaterialTheme.colorScheme.onSecondaryContainer
                                     else
                                         MaterialTheme.colorScheme.onSurfaceVariant,
+                                ),
+                                modifier = Modifier.height(24.dp)
+                            )
+                        }
+                        if (model.recommendedForDevice) {
+                            SuggestionChip(
+                                onClick = {},
+                                label = { Text(localization.modelRecommendedForDevice, style = Typography.get().labelSmall) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    labelColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier.height(24.dp)
+                            )
+                        }
+                        if (model.restrictedLicense) {
+                            SuggestionChip(
+                                onClick = {},
+                                label = { Text(localization.modelLicenseRestricted, style = Typography.get().labelSmall) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    labelColor = MaterialTheme.colorScheme.onErrorContainer,
                                 ),
                                 modifier = Modifier.height(24.dp)
                             )

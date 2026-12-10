@@ -371,6 +371,8 @@ internal object ChineseLocalization : Localization {
     override val modelAgentRecommended = "智能体：推荐"
     override val modelAgentBasic = "智能体：基础"
     override val modelAgentNotSuitable = "不适合智能体"
+    override val modelRecommendedForDevice = "推荐用于此设备"
+    override val modelLicenseRestricted = "非商业许可"
     override val webSearchTitle = "网页搜索"
     override val webSearchDescription = "允许助手搜索互联网并阅读网页。搜索文本将发送给搜索引擎。"
     override val webSearchEngine = "搜索引擎"

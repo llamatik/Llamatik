@@ -366,6 +366,8 @@ interface Localization {
     val modelAgentRecommended: String get() = "Agent: recommended"
     val modelAgentBasic: String get() = "Agent: basic"
     val modelAgentNotSuitable: String get() = "Not for agent"
+    val modelRecommendedForDevice: String get() = "Recommended for this device"
+    val modelLicenseRestricted: String get() = "Non-commercial license"
 
     // Agent web search (opt-in). English defaults; translations override.
     val webSearchTitle: String get() = "Web search"

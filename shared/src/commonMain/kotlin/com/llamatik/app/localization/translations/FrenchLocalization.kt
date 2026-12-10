@@ -371,6 +371,8 @@ Vos priorités :
     override val modelAgentRecommended = "Agent : recommandé"
     override val modelAgentBasic = "Agent : basique"
     override val modelAgentNotSuitable = "Pas pour l'agent"
+    override val modelRecommendedForDevice = "Recommandé pour cet appareil"
+    override val modelLicenseRestricted = "Licence non commerciale"
     override val webSearchTitle = "Recherche web"
     override val webSearchDescription = "Permet à l'assistant de rechercher sur internet et de lire des pages web. Le texte de la recherche est envoyé au moteur de recherche."
     override val webSearchEngine = "Moteur de recherche"
