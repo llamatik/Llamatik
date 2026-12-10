@@ -52,7 +52,25 @@
             android:exported="true"
             android:launchMode="singleTask"
             android:theme="@style/Theme.Llamatik">
-            <!-- "Use this model, Llamatik" on Hugging Face: llamatik://open_from_hf?model=<owner/repo>[&file=<path>] -->
+            <!-- "Use this model, Llamatik" on Hugging Face, as a verified Android App Link:
+                 https://www.llamatik.com/open_from_hf?model=<owner/repo>[&file=<path>]
+                 Android only opens the app for it without asking once https://www.llamatik.com/.well-known/assetlinks.json
+                 lists this app's package and signing certificate (see docs/HUGGING_FACE_DEEP_LINKS.md). Until
+                 then the link opens the web page. Only the canonical host is listed, not llamatik.com. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:scheme="https"
+                    android:host="www.llamatik.com"
+                    android:path="/open_from_hf" />
+            </intent-filter>
+
+            <!-- The same request through the app's own scheme (the web page's "Open in Llamatik"):
+                 llamatik://open_from_hf?model=<owner/repo>[&file=<path>] -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
 
