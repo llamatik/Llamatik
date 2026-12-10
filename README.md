@@ -212,6 +212,10 @@ The **Llamatik App** showcases:
 <a href="https://play.google.com/store/apps/details?id=com.llamatik.app.android"><img src="assets/google-play-button.png" width="200px"/></a>
 <a href="https://apple.co/3Md7EIh"><img src="assets/app-store-button.png" width="200px"/></a>
 
+### 🤗 Open models from Hugging Face
+
+The app handles `llamatik://open_from_hf?model=<owner/repo>[&file=<path>]` links, which is what "Use this model" on Hugging Face sends. See [docs/HUGGING_FACE_DEEP_LINKS.md](docs/HUGGING_FACE_DEEP_LINKS.md) for the format, the supported platforms, and how to test it.
+
 ---
 
 ## 🔧 Use Cases
@@ -1212,7 +1216,3 @@ whisper.cpp, stable-diffusion.cpp, ggml) are all MIT-licensed. See
 ---
 
 Built with ❤️ for the Kotlin community.
-
-## Open models from Hugging Face
-
-The app handles `llamatik://open_from_hf?model=<owner/repo>[&file=<path>]` links, which is what "Use this model" on Hugging Face sends. See [docs/HUGGING_FACE_DEEP_LINKS.md](docs/HUGGING_FACE_DEEP_LINKS.md) for the format, the supported platforms, and how to test it.

@@ -46,7 +46,10 @@ file must be one the repository itself lists, and the download address is built 
    fits this device. If the link named no file, the GGUF files (quantizations) are listed and the one that
    suits the device is preselected.
 4. **Nothing is downloaded until the user presses "Download model".** Then the existing downloader is used
-   (resume, retries, split files). The model is added to the model list, where "Open models" takes you.
+   (resume, retries, split files). The download belongs to the app (`ModelImports`), not to the screen: it goes
+   on if the screen is closed, shows its progress in the models list like any other download, and opening the
+   same link again shows it. When it finishes the screen offers **Load model** or **Close**; the model is in
+   the list either way and is only loaded if the user chooses to.
 5. A model that is already installed shows "Open existing model" instead of a download button.
 
 Not supported, with a clear message: repositories without GGUF files, vision projectors (`mmproj-*`) and
@@ -143,6 +146,6 @@ llamatik: {
 - `HuggingFaceRepository.kt`: reads a repository from the public API. `HuggingFaceImportPlanner.kt`: which GGUF
   files count, split models, the requested file, the suggestion for the device.
 - `HuggingFaceImportViewModel.kt`, `HuggingFaceImportScreen.kt`, `ExternalLinkHandler.kt`: the workflow, the
-  screen, and the root listener that opens it. `ModelLibrary.kt` is the existing model store.
+  screen, and the root listener that opens it. `ModelImports.kt`: the app-wide download the screen watches. `ModelLibrary.kt` is the existing model store.
 - Platform: `MainActivity.kt` and the manifest (Android), `iOSApp.swift` and `Info.plist` (iOS),
   `DesktopLinkRelay.kt` and `composeApp/.../Main.kt` (desktop), `composeApp/build.gradle.kts` (macOS URL type).
