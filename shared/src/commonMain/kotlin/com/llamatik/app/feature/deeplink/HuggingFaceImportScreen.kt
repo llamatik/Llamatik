@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -99,7 +100,7 @@ class HuggingFaceImportScreen(val request: HuggingFaceModelImportRequest) : Scre
 
                         is ImportUiState.Problem -> {
                             Text(problemText(loc, s), color = MaterialTheme.colorScheme.error)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (s.problem == ImportProblem.Unavailable) {
                                     Button(onClick = viewModel::load) { Text(loc.hfImportRetry) }
                                 }
@@ -123,23 +124,27 @@ class HuggingFaceImportScreen(val request: HuggingFaceModelImportRequest) : Scre
                             Text(s.modelName, style = Typography.get().bodyLarge)
                             LinearProgressIndicator(progress = { s.percent / 100f }, modifier = Modifier.fillMaxWidth())
                             Text("${s.percent}%  ·  ${loc.hfImportDownloading}", style = Typography.get().bodySmall)
-                            OutlinedButton(onClick = viewModel::cancelDownload) { Text(loc.hfImportCancel) }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = viewModel::cancelDownload) { Text(loc.hfImportCancel) }
+                                // The download goes on in the app; this only closes the screen.
+                                Button(onClick = { navigator.pop() }) { Text(loc.hfImportClose) }
+                            }
                         }
 
                         is ImportUiState.Done -> {
                             Text(loc.hfImportDone)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = {
+                                    viewModel.loadModel()
                                     navigator.pop()
-                                    navigator.push(ModelsTabScreen())
-                                }) { Text(loc.hfImportOpenModels) }
+                                }) { Text(loc.hfImportLoadModel) }
                                 OutlinedButton(onClick = { navigator.pop() }) { Text(loc.hfImportClose) }
                             }
                         }
 
                         is ImportUiState.DownloadFailed -> {
                             Text(s.message ?: loc.hfImportErrorUnavailable, color = MaterialTheme.colorScheme.error)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = viewModel::load) { Text(loc.hfImportRetry) }
                                 OutlinedButton(onClick = { navigator.pop() }) { Text(loc.hfImportClose) }
                             }
@@ -174,7 +179,7 @@ private fun ReviewContent(
         repository.contextLength?.let { "${it / 1024}k" },
     )
     if (facts.isNotEmpty()) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             facts.forEach { SuggestionChip(onClick = {}, label = { Text(it, style = Typography.get().labelSmall) }) }
         }
     }
@@ -197,7 +202,7 @@ private fun ReviewContent(
         is ExistingModel.Listed -> Text(loc.hfImportInList)
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (state.existing is ExistingModel.Installed) {
             Button(onClick = onOpenModels) { Text(loc.hfImportOpenExisting) }
         } else {

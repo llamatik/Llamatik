@@ -115,4 +115,36 @@ class HuggingFaceRepositoryReaderTest {
         val long = HuggingFaceRepositoryReader.firstParagraph("word ".repeat(200))!!
         assertTrue(long.length <= 401 && long.endsWith("…"), long.length.toString())
     }
+
+    @Test
+    fun `a listing in several pages is read in full`() = runTest {
+        withContext(Dispatchers.Default) {
+            val next = "https://huggingface.co/api/models/a/b/tree/main?recursive=true&cursor=abc"
+            val client = HttpClient(
+                MockEngine { request ->
+                    val path = request.url.encodedPath
+                    when {
+                        "/tree/" in path && request.url.parameters["cursor"] == null ->
+                            respond("""[{"type":"file","path":"a-q4.gguf","size":1}]""", HttpStatusCode.OK,
+                                headersOf(HttpHeaders.ContentType to listOf("application/json"), HttpHeaders.Link to listOf("<$next>; rel=\"next\"")))
+                        "/tree/" in path -> respond("""[{"type":"file","path":"b-q8.gguf","size":2}]""", HttpStatusCode.OK, json)
+                        path.endsWith("/README.md") -> respond("", HttpStatusCode.NotFound)
+                        else -> respond(info, HttpStatusCode.OK, json)
+                    }
+                },
+            )
+            val found = assertIs<RepositoryLookup.Found>(HuggingFaceRepositoryReader(client).lookup("a/b")).repository
+            assertEquals(listOf("a-q4.gguf", "b-q8.gguf"), found.files.map { it.path })
+        }
+    }
+
+    @Test
+    fun `only the next page of this repository's listing is followed`() {
+        val ok = "<https://huggingface.co/api/models/a/b/tree/main?cursor=1>; rel=\"next\""
+        assertEquals("https://huggingface.co/api/models/a/b/tree/main?cursor=1", HuggingFaceRepositoryReader.nextPage(ok, "a/b"))
+        assertNull(HuggingFaceRepositoryReader.nextPage("<https://evil.example/api/models/a/b/tree/x>; rel=\"next\"", "a/b"))
+        assertNull(HuggingFaceRepositoryReader.nextPage("<https://huggingface.co/api/models/other/repo/tree/x>; rel=\"next\"", "a/b"))
+        assertNull(HuggingFaceRepositoryReader.nextPage("<https://huggingface.co/api/models/a/b/tree/x>; rel=\"prev\"", "a/b"))
+        assertNull(HuggingFaceRepositoryReader.nextPage(null, "a/b"))
+    }
 }

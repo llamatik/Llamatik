@@ -86,13 +86,19 @@ class HuggingFaceRepositoryReader(
         // false, or "auto" / "manual" when an agreement has to be accepted first.
         if ((root["gated"] as? JsonPrimitive)?.let { it.booleanOrNull != false } == true) return RepositoryLookup.Gated
 
-        val tree = client.get("$API/models/$id/tree/main") {
-            parameter("recursive", "true")
-            header(HttpHeaders.Accept, "application/json")
+        val files = mutableListOf<HuggingFaceFile>()
+        // The listing comes in pages; the next one is named in the Link header. Only addresses on
+        // Hugging Face's own API are followed, and only up to MAX_PAGES.
+        var next: String? = "$API/models/$id/tree/main?recursive=true"
+        var pages = 0
+        while (next != null && pages < MAX_PAGES) {
+            val tree = client.get(next) { header(HttpHeaders.Accept, "application/json") }
+            if (tree.status == HttpStatusCode.NotFound) return RepositoryLookup.NotFound
+            if (!tree.status.isSuccess()) return RepositoryLookup.Unavailable
+            json.parseToJsonElement(tree.bodyAsText()).jsonArray.mapNotNullTo(files) { it.toFile() }
+            next = nextPage(tree.headers[HttpHeaders.Link], id)
+            pages++
         }
-        if (tree.status == HttpStatusCode.NotFound) return RepositoryLookup.NotFound
-        if (!tree.status.isSuccess()) return RepositoryLookup.Unavailable
-        val files = json.parseToJsonElement(tree.bodyAsText()).jsonArray.mapNotNull { it.toFile() }
 
         val gguf = root["gguf"] as? JsonObject
         val card = root["cardData"] as? JsonObject
@@ -134,6 +140,14 @@ class HuggingFaceRepositoryReader(
     companion object {
         private const val API = "https://huggingface.co/api"
         private const val MAX_DESCRIPTION = 400
+        private const val MAX_PAGES = 10
+
+        /** The `rel="next"` address of a Link header, if it stays on this repository's file listing. */
+        internal fun nextPage(linkHeader: String?, id: String): String? {
+            if (linkHeader == null) return null
+            val url = Regex("""<([^>]+)>\s*;\s*rel="next"""").find(linkHeader)?.groupValues?.get(1) ?: return null
+            return url.takeIf { it.startsWith("$API/models/$id/tree/") }
+        }
         private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
         /**

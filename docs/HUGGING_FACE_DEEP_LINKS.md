@@ -60,8 +60,8 @@ agreement) and private repositories, and, for now, image, video and speech model
 | Android | Implemented: intent filter on `MainActivity` (`singleTask`, `onCreate` and `onNewIntent`). Manifest merge and compile verified; **not yet run on a device**. |
 | iOS | Implemented: `CFBundleURLTypes` and SwiftUI `onOpenURL`. **Not compiled or run here.** |
 | macOS | Implemented: the packaged `.app` contains the URL type (verified in the built bundle) and the running app receives the "open URI" event. **Not run end to end.** |
-| Windows | The app accepts the link as a command-line argument and passes it to a running instance. The MSI **does not register the protocol** (jpackage cannot); run `packaging/windows/register-llamatik-protocol.ps1`. **Not run on Windows.** |
-| Linux | Same argument handling. The Arch package registers the scheme (`packaging/arch/PKGBUILD`); the `.deb` **does not** (jpackage cannot): run `packaging/linux/register-url-handler.sh`. **Not run on Linux.** |
+| Windows | The app accepts the link as a command-line argument and passes it to a running instance. jpackage cannot register the protocol in the MSI, so the installed app registers it for the current user (`HKCU\Software\Classes\llamatik`) the first time it runs (`DesktopProtocolRegistration`); `packaging/windows/register-llamatik-protocol.ps1` does the same by hand. Unit-tested with a fake `reg`; **not run on Windows.** |
+| Linux | Same argument handling. The Arch package registers the scheme (`packaging/arch/PKGBUILD`); jpackage cannot do it in the `.deb`, so the installed app writes `~/.local/share/applications/llamatik-url-handler.desktop` and runs `xdg-mime` the first time it runs; `packaging/linux/register-url-handler.sh` does it by hand. Unit-tested with a fake `xdg-mime`; **not run on Linux.** |
 | Web | Not supported: a browser page cannot register a custom link scheme. |
 
 ### Desktop: one running copy

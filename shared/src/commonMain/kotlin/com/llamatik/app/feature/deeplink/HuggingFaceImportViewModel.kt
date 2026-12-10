@@ -2,20 +2,17 @@ package com.llamatik.app.feature.deeplink
 
 import cafe.adriel.voyager.core.model.ScreenModel
 import cafe.adriel.voyager.core.model.screenModelScope
-import co.touchlab.kermit.Logger
-import com.llamatik.app.feature.chatbot.download.DownloadEvent
-import com.llamatik.app.feature.chatbot.download.ModelDownloadOrchestrator
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelFile
 import com.llamatik.app.feature.chatbot.model.ModelSource
 import com.llamatik.app.feature.chatbot.model.SplitGguf
 import com.llamatik.app.platform.DeviceProfile
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 /** Why an import cannot go ahead; the screen turns each into a plain explanation. */
@@ -56,21 +53,24 @@ sealed interface ImportUiState {
  * downloads through the same [ModelDownloadOrchestrator] and the same saved-path bookkeeping as "Download
  * from URL". Nothing is downloaded, and nothing is added to the model list, before that.
  *
- * The download belongs to this screen: leaving it cancels the download, so a model is never left half added.
+ * The download belongs to the app ([ModelImports]), not to this screen: closing the screen leaves it running,
+ * like a download started from the models screen, and opening the same link again shows its progress. Only
+ * [cancelDownload] stops it.
  */
 class HuggingFaceImportViewModel(
     private val request: HuggingFaceModelImportRequest,
     private val reader: HuggingFaceRepositoryReader,
     private val library: ModelLibrary,
-    private val orchestrator: ModelDownloadOrchestrator,
+    private val imports: ModelImports,
     private val profile: DeviceProfile,
 ) : ScreenModel {
 
     private val _state = MutableStateFlow<ImportUiState>(ImportUiState.Loading)
     val state: StateFlow<ImportUiState> = _state.asStateFlow()
 
-    private var downloadJob: Job? = null
+    private var watching: Job? = null
     private var downloading: LlamaModel? = null
+    private var imported: ImportedModel? = null
 
     // What was on screen when the download started, so cancelling goes back to it without asking again.
     private var reviewBeforeDownload: ImportUiState.Review? = null
@@ -97,7 +97,18 @@ class HuggingFaceImportViewModel(
                         },
                         plan.detail,
                     )
-                    is ImportPlan.Ready -> ImportUiState.Review(plan, plan.selectedPath, existingFor(plan, plan.selectedPath))
+                    is ImportPlan.Ready -> {
+                        val review = ImportUiState.Review(plan, plan.selectedPath, existingFor(plan, plan.selectedPath))
+                        // The same link was opened while its download is still running: show it.
+                        val running = modelFor(plan, plan.options.first { it.path == plan.selectedPath })
+                        if (imports.isRunning(running)) {
+                            reviewBeforeDownload = review
+                            watch(running)
+                            ImportUiState.Downloading(running.name, (imports.downloads.value[running.url]?.status as? ImportStatus.Running)?.percent ?: 0)
+                        } else {
+                            review
+                        }
+                    }
                 }
             }
         }
@@ -112,50 +123,52 @@ class HuggingFaceImportViewModel(
     /** The user confirmed. Starts the download of the selected file. */
     fun download() {
         val review = _state.value as? ImportUiState.Review ?: return
-        if (downloadJob?.isActive == true) return
         // Already on this device: nothing to download (the screen offers to open it instead).
         if (review.existing is ExistingModel.Installed) return
         val option = review.plan.options.first { it.path == review.selectedPath }
         val model = modelFor(review.plan, option)
-        val category = review.plan.category
-        downloading = model
         reviewBeforeDownload = review
         _state.value = ImportUiState.Downloading(model.name, 0)
+        imports.start(model, review.plan.category)
+        watch(model)
+    }
 
-        downloadJob = screenModelScope.launch {
-            try {
-                orchestrator.download(model).collect { event ->
-                    when (event) {
-                        is DownloadEvent.Progress -> _state.update {
-                            if (it is ImportUiState.Downloading) it.copy(percent = event.percent) else it
-                        }
-                        is DownloadEvent.Completed -> {
-                            library.add(model, category, event.localPath)
-                            _state.value = ImportUiState.Done(model.name)
-                        }
-                        is DownloadEvent.Failed -> _state.value = ImportUiState.DownloadFailed(event.message)
+    /** Follows the app's download of [model] and shows what it is doing. */
+    private fun watch(model: LlamaModel) {
+        watching?.cancel()
+        downloading = model
+        watching = screenModelScope.launch {
+            imports.downloads.map { it[model.url] }.distinctUntilChanged().collect { download ->
+                when (val status = download?.status) {
+                    is ImportStatus.Running -> _state.value = ImportUiState.Downloading(model.name, status.percent)
+                    is ImportStatus.Finished -> {
+                        imported = ImportedModel(model.copy(localPath = status.localPath, fileName = status.localPath), download.category)
+                        _state.value = ImportUiState.Done(model.name)
                     }
+                    is ImportStatus.Failed -> _state.value = ImportUiState.DownloadFailed(status.message)
+                    null -> Unit
                 }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                Logger.w(e) { "Hugging Face import failed for ${request.repositoryId}" }
-                _state.value = ImportUiState.DownloadFailed(e.message)
             }
         }
     }
 
     /** Stops the download and goes back to the review, without leaving anything in the model list. */
     fun cancelDownload() {
-        downloadJob?.cancel()
-        downloading?.let { orchestrator.cancel(it) }
-        downloadJob = null
+        watching?.cancel()
+        watching = null
+        downloading?.let { imports.cancel(it) }
         downloading = null
         reviewBeforeDownload?.let { _state.value = it } ?: load()
     }
 
+    /** After a finished download: asks the chat to load the model now. */
+    fun loadModel() {
+        imported?.let { imports.requestLoad(it) }
+    }
+
     override fun onDispose() {
-        if (downloadJob?.isActive == true) downloading?.let { orchestrator.cancel(it) }
+        // Only stops watching: the download goes on in the app.
+        watching?.cancel()
         super.onDispose()
     }
 

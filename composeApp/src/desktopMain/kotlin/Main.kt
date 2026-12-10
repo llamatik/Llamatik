@@ -7,6 +7,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.llamatik.app.MainApp
 import com.llamatik.app.di.appModule
 import com.llamatik.app.feature.deeplink.DesktopLinkRelay
+import com.llamatik.app.feature.deeplink.DesktopProtocolRegistration
 import com.llamatik.app.feature.deeplink.IncomingLinks
 import com.llamatik.app.localization.getCurrentLocalization
 import com.llamatik.app.resources.Res
@@ -29,6 +30,8 @@ fun main(args: Array<String>) {
         return
     }
     if (primary) relay.listen { IncomingLinks.handle(it) }
+    // The .deb and .msi cannot register the scheme themselves, so an installed app does it for this user.
+    DesktopProtocolRegistration().registerInBackground()
     relay.installOpenUriHandler { IncomingLinks.handle(it) }
     link?.let { IncomingLinks.handle(it) }
 

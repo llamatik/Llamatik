@@ -96,7 +96,7 @@ class HuggingFaceImportViewModelTest {
         library: FakeLibrary = FakeLibrary(),
         orchestrator: FakeOrchestrator = FakeOrchestrator(),
         reader: HuggingFaceRepositoryReader = reader(),
-    ) = HuggingFaceImportViewModel(request, reader, library, orchestrator, device)
+    ) = HuggingFaceImportViewModel(request, reader, library, ModelImports(orchestrator, library), device)
 
     /** Waits for the lookup to finish. */
     private suspend fun HuggingFaceImportViewModel.settled(): ImportUiState = awaitState { it !is ImportUiState.Loading }
@@ -299,6 +299,71 @@ class HuggingFaceImportViewModelTest {
         gate.emit(DownloadEvent.Progress(42))
         val shown = vm.awaitState { it is ImportUiState.Downloading && it.percent == 42 }
         assertEquals(42, assertIs<ImportUiState.Downloading>(shown).percent)
+    }
+
+    @Test
+    fun `closing the screen leaves the download running and the model is added when it finishes`() = runTest {
+        val gate = MutableSharedFlow<DownloadEvent>(replay = 1)
+        val library = FakeLibrary()
+        val orchestrator = FakeOrchestrator({ gate })
+        val imports = ModelImports(orchestrator, library)
+        val request = HuggingFaceModelImportRequest("Qwen/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf")
+        val vm = HuggingFaceImportViewModel(request, reader(), library, imports, device)
+        vm.settled()
+        vm.download()
+        vm.awaitState { it is ImportUiState.Downloading }
+
+        vm.onDispose() // the screen is closed
+
+        assertTrue(orchestrator.cancelled.isEmpty())
+        val model = orchestrator.downloads.single()
+        assertTrue(imports.isRunning(model))
+
+        // Opening the same link again shows the running download instead of offering to start another.
+        val again = HuggingFaceImportViewModel(request, reader(), library, imports, device)
+        assertIs<ImportUiState.Downloading>(again.awaitState { it is ImportUiState.Downloading })
+        again.onDispose()
+        assertEquals(1, orchestrator.downloads.size)
+
+        gate.emit(DownloadEvent.Completed("/tmp/file.gguf"))
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) { imports.downloads.first { it[model.url]?.status is ImportStatus.Finished } }
+        }
+        assertEquals(model.name, library.added.single().first.name)
+    }
+
+    @Test
+    fun `a finished download can be loaded from the screen`() = runTest {
+        val library = FakeLibrary()
+        val imports = ModelImports(FakeOrchestrator(), library)
+        val vm = HuggingFaceImportViewModel(
+            HuggingFaceModelImportRequest("Qwen/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf"), reader(), library, imports, device,
+        )
+        vm.settled()
+        vm.download()
+        vm.awaitState { it is ImportUiState.Done }
+
+        vm.loadModel()
+
+        val request = withContext(Dispatchers.Default) { withTimeout(5_000) { imports.loads.first() } }
+        assertEquals(ModelCategory.Generate, request.category)
+        assertEquals("/models/${request.model.name}", request.model.localPath)
+    }
+
+    @Test
+    fun `cancelling removes the download from the app too`() = runTest {
+        val library = FakeLibrary()
+        val imports = ModelImports(FakeOrchestrator({ MutableSharedFlow() }), library)
+        val vm = HuggingFaceImportViewModel(
+            HuggingFaceModelImportRequest("Qwen/Qwen3-4B-GGUF", "Qwen3-4B-Q4_K_M.gguf"), reader(), library, imports, device,
+        )
+        vm.settled()
+        vm.download()
+        vm.awaitState { it is ImportUiState.Downloading }
+
+        vm.cancelDownload()
+
+        assertTrue(imports.downloads.value.isEmpty())
     }
 
     @Test
