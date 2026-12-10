@@ -268,6 +268,9 @@ class ChatBotTabScreen : Screen {
                             Text(
                                 localization.webSearchConsentMessage(request.destination, request.detail, request.isSearch),
                             )
+                            if (request.isSearch && request.readsPages) {
+                                Text(localization.webSearchConsentReadsPages)
+                            }
                             Text(
                                 localization.webSearchConsentPrivacy,
                                 style = MaterialTheme.typography.bodySmall,

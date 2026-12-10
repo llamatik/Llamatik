@@ -156,3 +156,62 @@ internal class BraveSearch(
             (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.jsonPrimitive?.content
     }
 }
+
+/**
+ * The user's own SearXNG server. SearXNG answers JSON only when the instance allows it
+ * (`search: formats: [html, json]` in its `settings.yml`), so a refusal says how to enable it.
+ */
+internal class SearxngSearch(
+    private val client: HttpClient,
+    private val baseUrl: String,
+) : WebSearchProvider {
+    override val name = WebSearchProviderId.SEARXNG.displayName
+
+    private val host = runCatching { Url(baseUrl).host }.getOrDefault(baseUrl)
+
+    override suspend fun search(query: String, limit: Int): List<SearchResult> {
+        val response: HttpResponse = try {
+            client.get("$baseUrl/search") {
+                parameter("q", query)
+                parameter("format", "json")
+                parameter("categories", "general")
+                header(HttpHeaders.Accept, "application/json")
+                header(HttpHeaders.UserAgent, WEB_USER_AGENT)
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw WebAccessException("Could not reach your SearXNG server at $host: ${e.message ?: e::class.simpleName}")
+        }
+        when {
+            response.status == HttpStatusCode.Forbidden -> throw WebAccessException(jsonHint(host))
+            response.status == HttpStatusCode.TooManyRequests ->
+                throw WebAccessException("The SearXNG server at $host is limiting requests. Try again in a moment.")
+            !response.status.isSuccess() -> throw WebAccessException("The SearXNG server at $host answered ${response.status.value}.")
+        }
+        val body = response.bodyAsText()
+        return parse(body, limit) ?: throw WebAccessException(jsonHint(host))
+    }
+
+    companion object {
+        private fun jsonHint(host: String) =
+            "The SearXNG server at $host did not answer in JSON. Allow it in the server's settings.yml: " +
+                "under search, formats, add json."
+        private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+        /** The results, or null when [body] is not SearXNG's JSON (for example an HTML page). */
+        fun parse(body: String, limit: Int): List<SearchResult>? {
+            val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull() ?: return null
+            val items = (root["results"] as? JsonArray) ?: return null
+            return items.mapNotNull { element ->
+                val obj = element as? JsonObject ?: return@mapNotNull null
+                val url = obj.text("url") ?: return@mapNotNull null
+                val title = obj.text("title")?.let { HtmlText.strip(it) }?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                SearchResult(title, url, obj.text("content")?.let { HtmlText.strip(it) }.orEmpty())
+            }.distinctBy { it.url }.take(limit)
+        }
+
+        private fun JsonObject.text(key: String): String? =
+            (get(key) as? JsonPrimitive)?.takeIf { it.isString }?.jsonPrimitive?.content
+    }
+}

@@ -375,8 +375,15 @@ internal object RussianLocalization : Localization {
     override val webSearchEngine = "Поисковая система"
     override val webSearchSources = "Источники"
     override val agentModelFormatWarning = "Эта модель плохо поддерживает инструменты и поиск в интернете: она ответила не в ожидаемом формате, поэтому запрос был истолкован по её тексту. Результат может быть неверным. Более крупная модель обычно работает лучше."
+    override val agentUnverifiedLinksWarning = "Некоторые ссылки в этом ответе не были найдены поиском в интернете, поэтому они могут не существовать или вести на другие страницы. Проверьте их, прежде чем полагаться на них. Включите поиск в интернете в настройках, чтобы искать информацию."
+    override val webSearchFailed = "Поиск в интернете не сработал, поэтому мне нечего показать. Я не буду выдумывать ответ."
+    override val webAccessDeclined = "Доступ в интернет был отклонён, поэтому ничего не искалось."
     override val webSearchBraveKeyLabel = "Ключ API Brave Search"
     override val webSearchBraveKeyHelp = "Без ключа используется DuckDuckGo."
+    override val webSearchSearxngUrlLabel = "Адрес SearXNG"
+    override val webSearchSearxngHelp = "Адрес вашего собственного сервера SearXNG, например http://192.168.1.10:8080. Он должен разрешать результаты в JSON (search, formats, json в его settings.yml). Без адреса используется DuckDuckGo."
+    override val webSearchReadPages = "Читать страницы результатов"
+    override val webSearchReadPagesHelp = "Открывает первые результаты и читает их текст, что даёт более точные ответы. Эти сайты видят IP-адрес этого устройства."
     override val webSearchConsentTitle = "Разрешить доступ в интернет?"
     override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
         if (isSearch) {
@@ -385,6 +392,7 @@ internal object RussianLocalization : Localization {
             "Ассистент хочет прочитать эту страницу:\n$detail\n\nУстройство подключится к $destination, чтобы загрузить её."
         }
     override val webSearchConsentPrivacy = "Это использует интернет, поэтому работа уже не полностью локальная. Поисковая система и задействованные сайты могут видеть IP-адрес и то, что запрашивается. Отправляется только текст запроса или адрес страницы, но никогда история чата или файлы. Веб-страницы могут содержать ошибки или пытаться ввести ассистента в заблуждение."
+    override val webSearchConsentReadsPages = "Чтобы ответить, также будут загружены и прочитаны несколько страниц из результатов, поэтому эти сайты увидят IP-адрес этого устройства."
     override val webSearchConsentAllowAlways = "Всегда разрешать"
     override val webSearchConsentAllowOnce = "Только сейчас"
     override val webSearchConsentDeny = "Не разрешать"

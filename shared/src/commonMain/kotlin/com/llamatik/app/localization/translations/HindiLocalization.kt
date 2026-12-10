@@ -374,8 +374,15 @@ internal object HindiLocalization : Localization {
     override val webSearchEngine = "सर्च इंजन"
     override val webSearchSources = "स्रोत"
     override val agentModelFormatWarning = "यह मॉडल टूल्स और वेब सर्च को भरोसेमंद ढंग से सपोर्ट नहीं करता: इसने अपेक्षित फ़ॉर्मैट में जवाब नहीं दिया, इसलिए अनुरोध को उसके टेक्स्ट से समझा गया। परिणाम गलत हो सकता है। बड़ा मॉडल आमतौर पर बेहतर काम करता है।"
+    override val agentUnverifiedLinksWarning = "इस उत्तर के कुछ लिंक वेब पर खोजकर नहीं मिले हैं, इसलिए वे मौजूद नहीं हो सकते या किसी और पेज पर ले जा सकते हैं। भरोसा करने से पहले उन्हें जाँच लें। जानकारी खोजने के लिए सेटिंग्स में वेब सर्च चालू करें।"
+    override val webSearchFailed = "वेब सर्च काम नहीं कर सका, इसलिए दिखाने के लिए कुछ नहीं है। मैं अंदाज़े से जवाब नहीं गढ़ूँगा।"
+    override val webAccessDeclined = "वेब एक्सेस अस्वीकार कर दिया गया, इसलिए कुछ भी खोजा नहीं गया।"
     override val webSearchBraveKeyLabel = "Brave Search API कुंजी"
     override val webSearchBraveKeyHelp = "कुंजी के बिना DuckDuckGo इस्तेमाल होगा।"
+    override val webSearchSearxngUrlLabel = "SearXNG का पता"
+    override val webSearchSearxngHelp = "आपके अपने SearXNG सर्वर का पता, जैसे http://192.168.1.10:8080। उसे JSON परिणामों की अनुमति देनी चाहिए (settings.yml में search, formats, json)। पता न होने पर DuckDuckGo इस्तेमाल होगा।"
+    override val webSearchReadPages = "परिणाम वाले पेज पढ़ें"
+    override val webSearchReadPagesHelp = "शीर्ष परिणामों को खोलकर उनका टेक्स्ट पढ़ता है, जिससे बेहतर उत्तर मिलते हैं। वे साइटें इस डिवाइस का IP पता देख सकती हैं।"
     override val webSearchConsentTitle = "वेब एक्सेस की अनुमति दें?"
     override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
         if (isSearch) {
@@ -384,6 +391,7 @@ internal object HindiLocalization : Localization {
             "असिस्टेंट यह पेज पढ़ना चाहता है:\n$detail\n\nडिवाइस इसे डाउनलोड करने के लिए $destination से जुड़ेगा।"
         }
     override val webSearchConsentPrivacy = "यह इंटरनेट का उपयोग करता है, इसलिए यह अब पूरी तरह डिवाइस पर नहीं रहता। सर्च इंजन और संबंधित साइटें आपका IP पता और अनुरोधित जानकारी देख सकती हैं। केवल खोज का टेक्स्ट या पेज का पता भेजा जाता है, चैट इतिहास या फ़ाइलें कभी नहीं। वेब पेज गलत हो सकते हैं या असिस्टेंट को भ्रमित करने की कोशिश कर सकते हैं।"
+    override val webSearchConsentReadsPages = "उत्तर देने के लिए परिणामों के कुछ पेज भी डाउनलोड करके पढ़े जाएँगे, इसलिए वे साइटें इस डिवाइस का IP पता देख सकेंगी।"
     override val webSearchConsentAllowAlways = "हमेशा अनुमति दें"
     override val webSearchConsentAllowOnce = "केवल इस बार"
     override val webSearchConsentDeny = "अनुमति न दें"

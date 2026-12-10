@@ -17,6 +17,8 @@ import com.llamatik.sdk.agent.registry.ActionRegistry
 import com.llamatik.sdk.agent.registry.CapabilityRegistry
 import com.llamatik.sdk.agent.registry.ToolRegistry
 import com.llamatik.sdk.agent.registry.WorkflowRegistry
+import com.llamatik.sdk.agent.web.LinkGrounding
+import com.llamatik.sdk.agent.web.WebIntent
 import com.llamatik.sdk.agent.web.WebSource
 import com.llamatik.sdk.agent.web.WebSources
 import com.llamatik.sdk.agent.web.WebToolIds
@@ -52,6 +54,16 @@ sealed interface AgentRuntimeEvent {
      * still runs; the chat should tell the user the model does not reliably support tools.
      */
     data object ModelFormatWarning : AgentRuntimeEvent
+
+    /**
+     * Every web step failed or was declined, so there is nothing to answer from. The model is not asked:
+     * a small model told "the search failed" tends to invent results. [message] is the reason in English;
+     * [declined] means the user said no to web access.
+     */
+    data class WebLookupFailed(val message: String, val declined: Boolean) : AgentRuntimeEvent
+
+    /** The answer has links that were not in the search results, the pages read or the conversation. */
+    data object UnverifiedLinks : AgentRuntimeEvent
     data class Failed(val message: String) : AgentRuntimeEvent
     data class ConversationalResponse(val text: String) : AgentRuntimeEvent
 }
@@ -105,10 +117,21 @@ class AgentRuntime private constructor(
             currentDateTime = currentDateTime,
         )
 
-        // Pass a non-suspending callback so conversational tokens stream in real-time.
-        // trySend is non-suspending and safe to call from ChatRunner's sync onDelta callback.
-        val plannerResult = planner.plan(plannerRequest) { delta ->
-            trySend(AgentRuntimeEvent.ResponseDelta(delta))
+        // A plain request to look something up on the internet is searched directly: small models otherwise
+        // answer from memory, with product links they made up. The model only writes the query.
+        val webSearchOn = toolRegistry.get(WebToolIds.SEARCH)?.availability?.isAvailable() == true
+        val plannerResult = if (webSearchOn && WebIntent.isWebRequest(userMessage, conversationHistory)) {
+            val query = planner.writeSearchQuery(userMessage, ctx.conversationHistory)
+            Logger.d("AgentRuntime: web request, searching for \"$query\"")
+            PlannerResult.Plan(
+                ExecutionPlan(listOf(ExecutionStep(toolId = WebToolIds.SEARCH, arguments = mapOf("query" to query), stepId = "step_1"))),
+            )
+        } else {
+            // Pass a non-suspending callback so conversational tokens stream in real-time.
+            // trySend is non-suspending and safe to call from ChatRunner's sync onDelta callback.
+            planner.plan(plannerRequest) { delta ->
+                trySend(AgentRuntimeEvent.ResponseDelta(delta))
+            }
         }
 
         var result: PlannerResult = plannerResult
@@ -116,6 +139,7 @@ class AgentRuntime private constructor(
         val observations = mutableListOf<String>()
         var rounds = 0
         var warnedAboutFormat = false
+        var anyWebSuccess = false
         val searchResults = mutableListOf<WebSource>()
         val readPages = mutableListOf<WebSource>()
 
@@ -125,6 +149,16 @@ class AgentRuntime private constructor(
                     // Tokens were already delivered via ResponseDelta; signal completion.
                     WebSources.toShow(searchResults, readPages).takeIf { it.isNotEmpty() }
                         ?.let { send(AgentRuntimeEvent.Sources(it)) }
+                    // Links the model wrote that nothing in front of it contained were made up.
+                    val known = buildString {
+                        append(userMessage)
+                        conversationHistory.forEach { append(' ').append(it.content) }
+                        observations.forEach { append(' ').append(it) }
+                        (searchResults + readPages).forEach { append(' ').append(it.url) }
+                    }
+                    if (LinkGrounding.ungrounded(current.text, known).isNotEmpty()) {
+                        send(AgentRuntimeEvent.UnverifiedLinks)
+                    }
                     send(AgentRuntimeEvent.ConversationalResponse(current.text))
                     return@channelFlow
                 }
@@ -160,10 +194,29 @@ class AgentRuntime private constructor(
                         return@channelFlow
                     }
 
+                    if (observed.any { it.status == ExecutionStatus.SUCCEEDED }) anyWebSuccess = true
+                    // A page that could not be read (a search engine, a local address) may be fixed by the model
+                    // searching instead, so that gets another round. A search that failed, a refusal, or
+                    // nothing found by the last round ends here.
+                    val searchFailed = observed.any { it.toolId == WebToolIds.SEARCH && it.status != ExecutionStatus.SUCCEEDED }
+                    val declined = observed.isNotEmpty() && observed.all { it.status == ExecutionStatus.DENIED }
+                    val lastRound = rounds + 1 >= MAX_OBSERVATION_ROUNDS
+                    if (!anyWebSuccess && (declined || searchFailed || lastRound)) {
+                        // Nothing was found at all: say why instead of letting the model make something up.
+                        val reason = observed.firstNotNullOfOrNull { it.errorMessage?.takeIf { m -> m.isNotBlank() } }
+                            ?: "The web request did not work."
+                        send(AgentRuntimeEvent.WebLookupFailed(reason, declined))
+                        return@channelFlow
+                    }
+
                     rounds++
                     observed.filter { it.status == ExecutionStatus.SUCCEEDED }.forEach { result ->
                         when (result.toolId) {
-                            WebToolIds.SEARCH -> searchResults += WebSources.fromSearch(result.outputSummary)
+                            WebToolIds.SEARCH -> {
+                                searchResults += WebSources.fromSearch(result.outputSummary)
+                                // Pages opened by the search itself are the sources the answer rests on.
+                                readPages += WebSources.fromPages(result.outputSummary)
+                            }
                             WebToolIds.FETCH -> readPages += WebSources.fromFetch(result.outputSummary)
                         }
                     }
@@ -341,7 +394,7 @@ One sentence:"""
         /** Rounds of "run web tools, read the results" before the model must answer. */
         const val MAX_OBSERVATION_ROUNDS = 2
         const val MAX_OBSERVATIONS_KEPT = 2
-        const val MAX_OBSERVATION_CHARS = 3_500
+        const val MAX_OBSERVATION_CHARS = 6_000
         const val NO_ANSWER_MESSAGE = "I couldn't put together an answer from the results."
     }
 }

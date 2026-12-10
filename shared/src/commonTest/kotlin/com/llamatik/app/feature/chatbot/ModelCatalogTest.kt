@@ -2,6 +2,7 @@ package com.llamatik.app.feature.chatbot
 
 import com.llamatik.app.feature.chatbot.model.AgentSupport
 import com.llamatik.app.feature.chatbot.model.DefaultGenerateModel
+import com.llamatik.app.feature.chatbot.model.rememberedFirst
 import com.llamatik.app.feature.chatbot.repositories.ModelsRepository
 import com.llamatik.app.platform.ServiceClient
 import kotlin.test.Test
@@ -60,5 +61,23 @@ class ModelCatalogTest {
             listOf("Qwen 2.5 3B Instruct Q4 KM", "Qwen 2.5 1.5B Instruct Q8_0", "Qwen 2.5 1.5B Instruct Q4 KM"),
             models.takeLast(3).map { it.name },
         )
+    }
+
+    @Test
+    fun `the model loaded last time is loaded first after a restart`() {
+        // Gemma is first in the catalog, so without this a chosen Qwen model was replaced by it at every start.
+        val ordered = models.rememberedFirst("Qwen 2.5 3B Instruct Q4 KM")
+        assertEquals("Qwen 2.5 3B Instruct Q4 KM", ordered.first().name)
+        assertEquals(models.size, ordered.size)
+        assertEquals(models.map { it.name }.toSet(), ordered.map { it.name }.toSet())
+        // The rest keep their order.
+        assertEquals(models.map { it.name }.filter { it != "Qwen 2.5 3B Instruct Q4 KM" }, ordered.drop(1).map { it.name })
+    }
+
+    @Test
+    fun `without a remembered model, or one that is gone, the catalog order is used`() {
+        assertEquals(models, models.rememberedFirst(null))
+        assertEquals(models, models.rememberedFirst(""))
+        assertEquals(models, models.rememberedFirst("A model that was deleted"))
     }
 }

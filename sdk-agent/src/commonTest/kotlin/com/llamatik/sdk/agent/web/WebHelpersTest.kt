@@ -163,7 +163,7 @@ class WebSourcesTest {
         val client = HttpClient(
             MockEngine { respond(html, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "text/html")) },
         )
-        val tool = WebSearchTool(settings, WebAccessGate(settings) { WebAccessDecision.DENY }, client)
+        val tool = WebSearchTool(settings, WebAccessGate(settings) { WebAccessDecision.DENY }, client, pagesToRead = 0)
         val output = (tool.execute(mapOf("query" to "x")) as ToolResult.Success).summary
 
         val sources = WebSources.fromSearch(output)
@@ -216,5 +216,17 @@ class SearchEnginePagesTest {
         assertEquals("cheap coffee", SearchEnginePages.queryOf("https://search.yahoo.com/search?p=cheap%20coffee"))
         assertNull(SearchEnginePages.queryOf("https://www.google.com/"))
         assertNull(SearchEnginePages.queryOf("https://www.google.com/search?q="))
+    }
+
+    @Test
+    fun `pages read by a search are listed as its sources`() {
+        val summary = "Search results for \"x\" (DuckDuckGo):\n1. First\n   https://a.example/one\n   snippet" +
+            "\n\nText of the top results:\n\nPage https://a.example/one — First page:\nBody one." +
+            "\n\nPage https://b.example/two:\nBody two."
+        assertEquals(
+            listOf(WebSource("First page", "https://a.example/one"), WebSource("b.example", "https://b.example/two")),
+            WebSources.fromPages(summary),
+        )
+        assertEquals(emptyList(), WebSources.fromPages("Search results for \"x\":\n1. First\n   https://a.example/one"))
     }
 }

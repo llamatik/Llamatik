@@ -374,8 +374,15 @@ internal object JapaneseLocalization : Localization {
     override val webSearchEngine = "検索エンジン"
     override val webSearchSources = "出典"
     override val agentModelFormatWarning = "このモデルはツールやウェブ検索を十分にサポートしていません。期待される形式で応答しなかったため、テキストから依頼を解釈しました。結果が正しくない可能性があります。通常は、より大きなモデルの方がうまく動作します。"
+    override val agentUnverifiedLinksWarning = "この回答の一部のリンクはウェブ検索で見つかったものではないため、存在しない、または別のページにつながる可能性があります。利用する前に確認してください。情報を調べるには、設定でウェブ検索を有効にしてください。"
+    override val webSearchFailed = "ウェブ検索がうまくいかなかったため、表示できる結果がありません。答えをでっち上げることはしません。"
+    override val webAccessDeclined = "ウェブへのアクセスが拒否されたため、何も検索されませんでした。"
     override val webSearchBraveKeyLabel = "Brave Search APIキー"
     override val webSearchBraveKeyHelp = "キーがない場合は DuckDuckGo が使用されます。"
+    override val webSearchSearxngUrlLabel = "SearXNG のアドレス"
+    override val webSearchSearxngHelp = "ご自身の SearXNG サーバーのアドレス（例: http://192.168.1.10:8080）。JSON 結果を許可する必要があります（settings.yml の search、formats に json）。アドレスがない場合は DuckDuckGo を使用します。"
+    override val webSearchReadPages = "検索結果のページを読む"
+    override val webSearchReadPagesHelp = "上位の結果を開いてテキストを読み取り、より良い回答を作ります。それらのサイトにはこのデバイスのIPアドレスが知られます。"
     override val webSearchConsentTitle = "ウェブへのアクセスを許可しますか？"
     override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
         if (isSearch) {
@@ -384,6 +391,7 @@ internal object JapaneseLocalization : Localization {
             "アシスタントが次のページを読もうとしています:\n$detail\n\nデバイスは $destination に接続してダウンロードします。"
         }
     override val webSearchConsentPrivacy = "この機能はインターネットを使用するため、完全にデバイス内で完結しなくなります。検索エンジンや関係するサイトは、IPアドレスと要求内容を確認できます。送信されるのは検索テキストまたはページのアドレスのみで、チャット履歴やファイルは送信されません。ウェブページには誤りが含まれていたり、アシスタントを惑わそうとする内容が含まれている場合があります。"
+    override val webSearchConsentReadsPages = "回答のため、検索結果のページのうちいくつかもダウンロードして読み取ります。そのため、これらのサイトにこのデバイスのIPアドレスが知られます。"
     override val webSearchConsentAllowAlways = "常に許可"
     override val webSearchConsentAllowOnce = "今回のみ"
     override val webSearchConsentDeny = "許可しない"

@@ -144,4 +144,66 @@ class AgentPlannerParseTest {
         val text = assertIs<PlannerResult.ConversationalResponse>(planner.parsePlan("""{"steps": "none"}""")).text
         assertTrue(text.contains("larger model"), text)
     }
+
+    private val webPlanner = AgentPlanner(
+        ToolRegistry().apply {
+            registerWebTools(
+                WebSearchSettings(MapSettings()).also { it.enabled = true },
+                { WebAccessDecision.DENY },
+                HttpClient(MockEngine { respond("") }),
+            )
+        },
+    )
+
+    // Exactly what Gemma 3 1B returned: a good plan, then a broken copy of it as a badly quoted string.
+    private val plusBrokenCopy = """{
+  "steps": [
+    {
+      "tool": "web.search",
+      "arguments": {
+        "query": "cheapest coffee machines"
+      },
+      "stepId": "step_1",
+      "dependsOn": [],
+      "confidence": 0.9,
+      "requiresConfirmation": false,
+      "reasoningSummary": "Search for coffee machines to find the cheapest options.",
+      "estimatedRisk": "LOW"
+    }
+  ],
+  "json": "{"steps": [{"tool": "web.search", "arguments": {"query": "cheapest coffee machines"}}, {"stepId": "step_1", "dependsOn": []}]}
+]
+}"""
+
+    @Test
+    fun `a good plan followed by broken extra text is still run`() {
+        val plan = assertIs<PlannerResult.Plan>(webPlanner.parsePlan(plusBrokenCopy))
+        val step = plan.executionPlan.steps.single()
+        assertEquals("web.search", step.toolId)
+        assertEquals("cheapest coffee machines", step.arguments["query"])
+        // The model did not produce valid JSON, so the user is warned about it.
+        assertTrue(plan.recoveredFromText)
+    }
+
+    @Test
+    fun `brackets inside strings do not end the steps array early`() {
+        val raw = """{"steps": [{"tool": "web.search", "arguments": {"query": "a ] b [ c"}}], "extra": }"""
+        val plan = assertIs<PlannerResult.Plan>(webPlanner.parsePlan(raw))
+        assertEquals("a ] b [ c", plan.executionPlan.steps.single().arguments["query"])
+    }
+
+    @Test
+    fun `a steps array that never closes is not run half way`() {
+        val raw = """{"steps": [{"tool": "web.search", "arguments": {"query": "coffee"}}, {"tool": "web.fetch", "arguments": {"url": "https://exa"""
+        val text = assertIs<PlannerResult.ConversationalResponse>(webPlanner.parsePlan(raw)).text
+        assertFalse(text.contains("steps"), text)
+        assertTrue(text.contains("couldn't work out"), text)
+    }
+
+    @Test
+    fun `a salvaged plan for a tool that does not exist is explained`() {
+        val raw = """{"steps": [{"tool": "scrape", "arguments": {"url": "x"}}], "json": "{"oops"}"""
+        val text = assertIs<PlannerResult.ConversationalResponse>(webPlanner.parsePlan(raw)).text
+        assertTrue(text.contains("can't do that on this device"), text)
+    }
 }

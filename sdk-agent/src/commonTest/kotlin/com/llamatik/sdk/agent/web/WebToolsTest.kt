@@ -8,7 +8,10 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -43,7 +46,7 @@ class WebToolsTest {
     private fun setup(decision: WebAccessDecision, enabled: Boolean = true, client: HttpClient = client()): Triple<WebSearchSettings, Consent, WebSearchTool> {
         val settings = WebSearchSettings(MapSettings()).also { it.enabled = enabled }
         val consent = Consent(decision)
-        return Triple(settings, consent, WebSearchTool(settings, WebAccessGate(settings, consent), client))
+        return Triple(settings, consent, WebSearchTool(settings, WebAccessGate(settings, consent), client, pagesToRead = 0))
     }
 
     @Test
@@ -147,7 +150,7 @@ class WebToolsTest {
     fun `reading a search engine results page runs a search with the same words`() = runTest {
         val settings = WebSearchSettings(MapSettings()).also { it.enabled = true; it.consentGranted = true }
         val registry = com.llamatik.sdk.agent.registry.ToolRegistry().apply {
-            registerWebTools(settings, Consent(WebAccessDecision.DENY), client())
+            registerWebTools(settings, Consent(WebAccessDecision.DENY), client(), pagesToRead = 0)
         }
         val fetch = registry.get(WebToolIds.FETCH)!!
         val result = fetch.execute(mapOf("url" to "https://www.google.com/search?q=cheap+coffee+machines"))
@@ -163,11 +166,109 @@ class WebToolsTest {
     fun `a bare search engine address is refused with a pointer to web search`() = runTest {
         val settings = WebSearchSettings(MapSettings()).also { it.enabled = true }
         val consent = Consent(WebAccessDecision.ALLOW_ALWAYS)
-        val registry = com.llamatik.sdk.agent.registry.ToolRegistry().apply { registerWebTools(settings, consent, client()) }
+        val registry = com.llamatik.sdk.agent.registry.ToolRegistry().apply { registerWebTools(settings, consent, client(), pagesToRead = 0) }
         val result = registry.get(WebToolIds.FETCH)!!.execute(mapOf("url" to "https://www.google.com"))
         assertIs<ToolResult.Failure>(result)
         assertTrue("web.search" in result.message, result.message)
         assertTrue(requests.isEmpty())
         assertTrue(consent.asked.isEmpty())
+    }
+
+    // ---- the top results are opened after a search ----
+    // These run on real threads (withContext(Dispatchers.Default)): the pages are read at the same time,
+    // under a timeout, which the test scheduler's virtual time would otherwise cut short.
+
+    private val article = "The Aroma costs 30 euros and brews a full pot in four minutes. " +
+        "It has a removable tank, a keep-warm plate and a two year warranty. Reviewers like how quiet it is. ".repeat(2)
+
+    private fun resultsHtml(vararg urls: String) = urls.joinToString("\n") {
+        """<a class="result__a" href="$it">${io.ktor.http.Url(it).host} result</a><a class="result__snippet" href="x">snippet</a>"""
+    }
+
+    private val seenLock = kotlinx.coroutines.sync.Mutex()
+
+    private fun pagesClient(results: String) = HttpClient(
+        MockEngine { request ->
+            seenLock.withLock { requests += request.url.toString() }
+            val html = headersOf(HttpHeaders.ContentType, "text/html")
+            when (request.url.host) {
+                "html.duckduckgo.com" -> respond(results, HttpStatusCode.OK, html)
+                "a.example", "b.example" -> respond(
+                    "<html><head><title>${request.url.host} page</title></head><body><main><p>$article</p></main></body></html>",
+                    HttpStatusCode.OK, html,
+                )
+                "c.example" -> respond("<html><body><p>Loading…</p></body></html>", HttpStatusCode.OK, html)
+                else -> respond("", HttpStatusCode.InternalServerError)
+            }
+        },
+    )
+
+    private fun searchTool(results: String, pagesToRead: Int): WebSearchTool {
+        val settings = WebSearchSettings(MapSettings()).also { it.enabled = true; it.consentGranted = true }
+        return WebSearchTool(settings, WebAccessGate(settings, Consent(WebAccessDecision.DENY)), pagesClient(results), pagesToRead)
+    }
+
+    private val hosts get() = requests.map { io.ktor.http.Url(it).host }
+
+    @Test
+    fun `the text of the top results is added to a search, one page per site, nothing unsafe`() = runTest {
+        withContext(Dispatchers.Default) {
+            val results = resultsHtml(
+                "https://a.example/review", "https://a.example/other", "https://www.google.com/search?q=x",
+                "http://192.168.1.1/admin", "https://b.example/guide",
+            )
+            val result = searchTool(results, pagesToRead = 3).execute(mapOf("query" to "coffee machine"))
+            assertIs<ToolResult.Success>(result)
+
+            // The list comes first, then the text of the pages that were read.
+            assertTrue(result.summary.startsWith("Search results for"))
+            assertTrue("Text of the top results:" in result.summary, result.summary)
+            assertTrue("Page https://a.example/review — a.example page:" in result.summary, result.summary)
+            assertTrue("Page https://b.example/guide — b.example page:" in result.summary, result.summary)
+            assertTrue("The Aroma costs 30 euros" in result.summary)
+
+            // A second page of the same site, a search engine and a local address were never contacted.
+            assertEquals(1, hosts.count { it == "a.example" })
+            assertFalse("www.google.com" in hosts)
+            assertFalse("192.168.1.1" in hosts)
+        }
+    }
+
+    @Test
+    fun `pages with no text or that fail are left out and never fail the search`() = runTest {
+        withContext(Dispatchers.Default) {
+            val results = resultsHtml("https://c.example/empty", "https://d.example/broken", "https://a.example/review")
+            val result = searchTool(results, pagesToRead = 3).execute(mapOf("query" to "coffee machine"))
+            assertIs<ToolResult.Success>(result)
+
+            val pages = result.summary.substringAfter("Text of the top results:")
+            assertTrue("Page https://a.example/review" in pages, result.summary)
+            // The page that only said "Loading…" and the one that errored are not in the text.
+            assertFalse("c.example/empty —" in pages || "Page https://c.example" in pages)
+            assertFalse("Page https://d.example" in pages)
+            assertTrue(hosts.containsAll(listOf("c.example", "d.example", "a.example")))
+        }
+    }
+
+    @Test
+    fun `when every page fails the search still returns its results`() = runTest {
+        withContext(Dispatchers.Default) {
+            val result = searchTool(resultsHtml("https://d.example/one", "https://e.example/two"), pagesToRead = 3)
+                .execute(mapOf("query" to "coffee machine"))
+            assertIs<ToolResult.Success>(result)
+            assertTrue("https://d.example/one" in result.summary)
+            assertFalse("Text of the top results:" in result.summary)
+        }
+    }
+
+    @Test
+    fun `reading pages can be turned off`() = runTest {
+        withContext(Dispatchers.Default) {
+            val result = searchTool(resultsHtml("https://a.example/review"), pagesToRead = 0)
+                .execute(mapOf("query" to "coffee machine"))
+            assertIs<ToolResult.Success>(result)
+            assertFalse("Text of the top results:" in result.summary)
+            assertEquals(listOf("html.duckduckgo.com"), hosts)
+        }
     }
 }

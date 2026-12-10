@@ -28,6 +28,13 @@ object WebSources {
             listOf(WebSource(title, url))
         } ?: fromSearch(summary)
 
+    /** The pages whose text a search result carries (see `WebSearchTool`), in order. */
+    fun fromPages(summary: String): List<WebSource> =
+        fetchedPage.findAll(summary).map { match ->
+            val url = match.groupValues[1]
+            WebSource(match.groupValues[2].ifBlank { WebSource("", url).host }, url)
+        }.toList()
+
     /**
      * What to list under an answer: the pages that were actually read, or, when none was, the search
      * results the answer is based on. Duplicates are dropped.

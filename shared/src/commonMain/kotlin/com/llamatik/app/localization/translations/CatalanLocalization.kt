@@ -375,8 +375,15 @@ internal object CatalanLocalization : Localization {
     override val webSearchEngine = "Cercador"
     override val webSearchSources = "Fonts"
     override val agentModelFormatWarning = "Aquest model no admet bé les eines ni la cerca web: no ha respost en el format esperat, de manera que la petició s'ha interpretat a partir del seu text. El resultat pot ser incorrecte. Un model més gran sol funcionar millor."
+    override val agentUnverifiedLinksWarning = "Alguns enllaços d'aquesta resposta no s'han trobat cercant a la web, de manera que poden no existir o portar a altres pàgines. Comproveu-los abans de fiar-vos-en. Activeu la cerca web a Configuració per consultar informació."
+    override val webSearchFailed = "La cerca web no ha funcionat, així que no tinc res per mostrar. No m'inventaré una resposta."
+    override val webAccessDeclined = "S'ha rebutjat l'accés a la web, així que no s'ha cercat res."
     override val webSearchBraveKeyLabel = "Clau d'API de Brave Search"
     override val webSearchBraveKeyHelp = "Sense clau s'utilitza DuckDuckGo."
+    override val webSearchSearxngUrlLabel = "Adreça de SearXNG"
+    override val webSearchSearxngHelp = "Adreça del vostre propi servidor SearXNG, per exemple http://192.168.1.10:8080. Ha de permetre resultats JSON (search, formats, json al seu settings.yml). Sense adreça s'utilitza DuckDuckGo."
+    override val webSearchReadPages = "Llegeix les pàgines dels resultats"
+    override val webSearchReadPagesHelp = "Obre els primers resultats per llegir-ne el text, cosa que dona millors respostes. Aquests llocs veuen l'adreça IP d'aquest dispositiu."
     override val webSearchConsentTitle = "Voleu permetre l'accés a la web?"
     override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
         if (isSearch) {
@@ -385,6 +392,7 @@ internal object CatalanLocalization : Localization {
             "L'assistent vol llegir aquesta pàgina:\n$detail\n\nEl dispositiu es connectarà a $destination per descarregar-la."
         }
     override val webSearchConsentPrivacy = "Això utilitza internet, de manera que ja no és totalment local. El cercador i els llocs implicats poden veure la vostra adreça IP i el que se sol·licita. Només s'envia el text de la cerca o l'adreça de la pàgina, mai l'historial del xat ni els fitxers. Les pàgines web poden ser incorrectes o intentar enganyar l'assistent."
+    override val webSearchConsentReadsPages = "Per respondre, també es descarregaran i llegiran algunes de les pàgines dels resultats, de manera que aquests llocs veuran l'adreça IP d'aquest dispositiu."
     override val webSearchConsentAllowAlways = "Permet sempre"
     override val webSearchConsentAllowOnce = "Només aquesta vegada"
     override val webSearchConsentDeny = "No permetis"

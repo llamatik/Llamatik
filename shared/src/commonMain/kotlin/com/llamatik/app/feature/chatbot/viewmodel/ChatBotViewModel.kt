@@ -15,6 +15,7 @@ import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelCategory
 import com.llamatik.app.feature.chatbot.model.ModelSource
 import com.llamatik.app.feature.chatbot.model.isVlm
+import com.llamatik.app.feature.chatbot.model.rememberedFirst
 import com.llamatik.app.feature.chatbot.repositories.ChatHistoryRepository
 import com.llamatik.app.feature.chatbot.repositories.ChatSession
 import com.llamatik.app.feature.chatbot.repositories.ChatSessionSummary
@@ -586,12 +587,14 @@ class ChatBotViewModel(
             _state.value = _state.value.copy(isGenerateModelLoading = true)
             getModelsUseCase.getDefaultGenerateModels()
                 .onSuccess { models ->
-                    for (model in models) {
+                    // The model the user loaded last time comes first; the catalog order only decides when there is none.
+                    for (model in models.rememberedFirst(getModelsUseCase.getLastGenerateModelName())) {
                         val path = resolveAndMigratePath(model) ?: continue
 
                         Logger.d("LlamaVM - Init Generate Model: ${model.name} at $path")
                         val isLoaded = LlamaBridge.initGenerateModel(path)
                         if (isLoaded) {
+                            getModelsUseCase.saveLastGenerateModelName(model.name)
                             _state.value =
                                 _state.value.copy(
                                     selectedGenerateModelName = model.name,
@@ -663,9 +666,8 @@ class ChatBotViewModel(
             try {
                 getModelsUseCase.getDefaultGenerateModels()
                     .onSuccess { models ->
-                        val validModel = models.firstOrNull { model ->
-                            !resolveAndMigratePath(model).isNullOrBlank()
-                        }
+                        val validModel = models.rememberedFirst(getModelsUseCase.getLastGenerateModelName())
+                            .firstOrNull { model -> !resolveAndMigratePath(model).isNullOrBlank() }
                         if (validModel == null) {
                             if (_state.value.isGenerateModelLoaded) {
                                 _state.value = _state.value.copy(
@@ -678,6 +680,7 @@ class ChatBotViewModel(
                             _state.value = _state.value.copy(isGenerateModelLoading = true)
                             val isLoaded = LlamaBridge.initGenerateModel(path)
                             if (isLoaded) {
+                                getModelsUseCase.saveLastGenerateModelName(validModel.name)
                                 _state.value = _state.value.copy(
                                     selectedGenerateModelName = validModel.name,
                                     isGenerateModelLoaded = true,
@@ -743,6 +746,7 @@ class ChatBotViewModel(
 
             val loaded = LlamaBridge.initGenerateModel(persistedPath)
             if (loaded) {
+                getModelsUseCase.saveLastGenerateModelName(defaultModel.name)
                 _state.value = _state.value.copy(
                     selectedGenerateModelName = defaultModel.name,
                     isGenerateModelLoaded = true,
@@ -884,6 +888,7 @@ class ChatBotViewModel(
                 kvCacheValid = false
                 val isLoaded = LlamaBridge.initGenerateModel(path)
                 if (isLoaded) {
+                    getModelsUseCase.saveLastGenerateModelName(model.name)
                     _state.value = _state.value.copy(
                         selectedGenerateModelName = model.name,
                         isGenerateModelLoaded = true
@@ -1648,6 +1653,7 @@ class ChatBotViewModel(
                         if (isGenerateModel && !_state.value.isGenerateModelLoaded && persistedPath.isNotBlank()) {
                             val loaded = LlamaBridge.initGenerateModel(persistedPath)
                             if (loaded) {
+                                getModelsUseCase.saveLastGenerateModelName(model.name)
                                 _state.value = _state.value.copy(
                                     selectedGenerateModelName = model.name,
                                     isGenerateModelLoaded = true,
@@ -1875,6 +1881,7 @@ class ChatBotViewModel(
             ModelCategory.Generate -> {
                 val loaded = LlamaBridge.initGenerateModel(path)
                 if (loaded) {
+                    getModelsUseCase.saveLastGenerateModelName(model.name)
                     _state.update { s -> s.copy(selectedGenerateModelName = model.name, isGenerateModelLoaded = true) }
                     _sideEffects.trySend(ChatBotSideEffects.OnGenerateModelLoaded)
                 } else {
@@ -2824,7 +2831,11 @@ class ChatBotViewModel(
         var sourcesFooter = ""
         // Set when the model did not follow the tool format; shown under the answer.
         var modelWarning = false
-        fun footer() = sourcesFooter + if (modelWarning) modelFormatWarningFooter() else ""
+        // Set when the answer has links nothing looked up; shown under the answer.
+        var unverifiedLinks = false
+        fun footer() = sourcesFooter +
+            (if (modelWarning) modelFormatWarningFooter() else "") +
+            (if (unverifiedLinks) "\n\n> ⚠️ ${localization.agentUnverifiedLinksWarning}" else "")
         try {
             chatAgentCoordinator!!.processMessage(
                 userMessage = userMessage,
@@ -2848,6 +2859,20 @@ class ChatBotViewModel(
                     }
                     is AgentRuntimeEvent.Sources -> sourcesFooter = webSourcesFooter(event.sources)
                     is AgentRuntimeEvent.ModelFormatWarning -> modelWarning = true
+                    is AgentRuntimeEvent.UnverifiedLinks -> unverifiedLinks = true
+                    is AgentRuntimeEvent.WebLookupFailed -> {
+                        val text = if (event.declined) {
+                            localization.webAccessDeclined
+                        } else {
+                            "${localization.webSearchFailed}\n\n${event.message}"
+                        }
+                        _conversation.value = _conversation.value.dropLast(1) +
+                            ChatUiModel.Message(text, ChatUiModel.Author.bot)
+                        _state.value = _state.value.copy(isGenerating = false)
+                        _sideEffects.trySend(ChatBotSideEffects.OnMessageLoaded)
+                        _sideEffects.trySend(ChatBotSideEffects.ScrollToBottom)
+                        persistCurrentConversationIfNeeded()
+                    }
                     is AgentRuntimeEvent.StepCompleted -> {}
                     is AgentRuntimeEvent.GeneratingResponse -> {}
                     is AgentRuntimeEvent.ResponseDelta -> {
@@ -2901,7 +2926,10 @@ class ChatBotViewModel(
 
     /** A quoted note under the answer: the selected model did not follow the tool format. */
     private fun modelFormatWarningFooter(): String {
-        val model = _state.value.selectedGenerateModelName?.let { " ($it)" }.orEmpty()
+        // This screen's own state can be stale when the model was loaded from another screen, so the
+        // name of the model loaded last (saved by whichever screen loaded it) comes first.
+        val name = getModelsUseCase.getLastGenerateModelName().ifBlank { _state.value.selectedGenerateModelName.orEmpty() }
+        val model = name.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
         return "\n\n> ⚠️ ${localization.agentModelFormatWarning}$model"
     }
 

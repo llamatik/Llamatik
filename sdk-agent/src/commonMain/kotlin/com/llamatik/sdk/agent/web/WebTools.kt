@@ -15,6 +15,11 @@ import com.llamatik.sdk.agent.tools.ToolSchema
 import io.ktor.client.HttpClient
 import io.ktor.http.Url
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
 
 /** Ids of the tools whose output the model must read before it can answer. */
 object WebToolIds {
@@ -25,6 +30,12 @@ object WebToolIds {
 
 private const val RESULT_LIMIT = 5
 private const val PAGE_MAX_CHARS = 4_000
+
+/** How many of the top results are opened after a search, and how much of each page is kept. */
+internal const val DEFAULT_PAGES_TO_READ = 3
+private const val AUTO_PAGE_CHARS = 1_400
+private const val MIN_PAGE_CHARS = 200
+private const val PAGE_READ_TIMEOUT_MS = 10_000L
 
 /** Shared metadata and the opt-in availability rule of the web tools. */
 abstract class WebTool internal constructor(private val settings: WebSearchSettings) : ToolDefinition {
@@ -48,7 +59,14 @@ class WebSearchTool(
     private val settings: WebSearchSettings,
     private val gate: WebAccessGate,
     private val client: HttpClient,
+    /**
+     * After a search, this many of the top results are opened and their text added to the answer, because
+     * search snippets alone rarely contain the facts (prices, specifications) a question is about. 0 turns it off.
+     */
+    private val pagesToRead: Int = DEFAULT_PAGES_TO_READ,
 ) : WebTool(settings) {
+    private val fetcher = WebPageFetcher(client)
+
     override val id = WebToolIds.SEARCH
     override val displayName = "Search the web"
     override val description = "Searches the internet and returns result titles, links and short snippets."
@@ -59,11 +77,16 @@ class WebSearchTool(
         if (query.isEmpty()) return ToolResult.Failure("Missing search query")
 
         val providerId = settings.effectiveProvider
-        if (!gate.allow(WebAccessRequest(destination = providerId.displayName, detail = query, isSearch = true))) {
+        val searxng = settings.searxngBaseUrl.takeIf { providerId == WebSearchProviderId.SEARXNG }
+        // A user's own server is named by its address; the others by their name.
+        val destination = searxng?.let { runCatching { Url(it).host }.getOrDefault(it) } ?: providerId.displayName
+        val readPages = pagesToRead > 0 && settings.readResultPages
+        if (!gate.allow(WebAccessRequest(destination = destination, detail = query, isSearch = true, readsPages = readPages))) {
             return ToolResult.PermissionDenied
         }
         val provider: WebSearchProvider = when (providerId) {
             WebSearchProviderId.BRAVE -> BraveSearch(client, settings.braveApiKey)
+            WebSearchProviderId.SEARXNG -> SearxngSearch(client, searxng ?: return ToolResult.Failure("SearXNG address missing"))
             WebSearchProviderId.DUCKDUCKGO -> DuckDuckGoSearch(client)
         }
         return try {
@@ -71,7 +94,8 @@ class WebSearchTool(
             if (results.isEmpty()) {
                 ToolResult.Success("No results found for \"$query\" on ${provider.name}.")
             } else {
-                ToolResult.Success(format(query, provider.name, results))
+                val pages = if (readPages) readTopPages(results) else emptyList()
+                ToolResult.Success(format(query, provider.name, results) + pagesText(pages))
             }
         } catch (e: CancellationException) {
             throw e
@@ -79,6 +103,48 @@ class WebSearchTool(
             ToolResult.Failure(e.message ?: "Search failed")
         } catch (e: Exception) {
             ToolResult.Failure("Search failed: ${e.message ?: e::class.simpleName}")
+        }
+    }
+
+    /**
+     * Opens the first [pagesToRead] usable results at the same time. One page per site, nothing a search
+     * engine or the local network, nothing that fails or turns out to have next to no text (many shop pages
+     * only load their content with scripts). A page that cannot be read never fails the search.
+     */
+    private suspend fun readTopPages(results: List<SearchResult>): List<FetchedPage> = coroutineScope {
+        results.asSequence()
+            .filter { WebUrlGuard.problem(it.url) == null && !SearchEnginePages.isSearchEngine(it.url) }
+            .distinctBy { WebSource("", it.url).host }
+            .take(pagesToRead)
+            .toList()
+            .map { result ->
+                async {
+                    try {
+                        withTimeout(PAGE_READ_TIMEOUT_MS) { fetcher.fetch(result.url, AUTO_PAGE_CHARS) }
+                    } catch (e: TimeoutCancellationException) {
+                        null
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        null
+                    }
+                }
+            }
+            .awaitAll()
+            .filterNotNull()
+            .filter { it.text.length >= MIN_PAGE_CHARS }
+    }
+
+    /** Same shape as a `web.fetch` result, so the pages can be listed as sources. */
+    private fun pagesText(pages: List<FetchedPage>): String {
+        if (pages.isEmpty()) return ""
+        return buildString {
+            append("\n\nText of the top results:")
+            pages.forEach { page ->
+                append("\n\nPage ").append(page.url)
+                page.title?.let { append(" — ").append(it) }
+                append(":\n").append(page.text)
+            }
         }
     }
 
@@ -157,9 +223,10 @@ fun ToolRegistry.registerWebTools(
     settings: WebSearchSettings,
     consent: WebAccessConsent,
     client: HttpClient = webHttpClient(),
+    pagesToRead: Int = DEFAULT_PAGES_TO_READ,
 ) {
     val gate = WebAccessGate(settings, consent)
-    val search = WebSearchTool(settings, gate, client)
+    val search = WebSearchTool(settings, gate, client, pagesToRead)
     registerTool(search)
     registerTool(WebFetchTool(settings, gate, client) { query -> search.execute(mapOf("query" to query)) })
 }

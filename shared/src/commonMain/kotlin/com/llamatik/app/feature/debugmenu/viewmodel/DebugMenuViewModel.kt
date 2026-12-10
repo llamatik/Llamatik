@@ -28,6 +28,8 @@ class DebugMenuViewModel(
             webSearchEnabled = webSearchSettings.enabled,
             webSearchProvider = webSearchSettings.provider,
             braveApiKey = webSearchSettings.braveApiKey,
+            searxngUrl = webSearchSettings.searxngUrl,
+            readResultPages = webSearchSettings.readResultPages,
         )
     )
     val state = _state.asStateFlow()
@@ -65,6 +67,16 @@ class DebugMenuViewModel(
         _state.value = _state.value.copy(webSearchProvider = provider)
     }
 
+    fun onSearxngUrlChanged(url: String) {
+        webSearchSettings.searxngUrl = url
+        _state.value = _state.value.copy(searxngUrl = webSearchSettings.searxngUrl)
+    }
+
+    fun onReadResultPagesChanged(enabled: Boolean) {
+        webSearchSettings.readResultPages = enabled
+        _state.value = _state.value.copy(readResultPages = enabled)
+    }
+
     fun onBraveApiKeyChanged(key: String) {
         webSearchSettings.braveApiKey = key
         _state.value = _state.value.copy(braveApiKey = webSearchSettings.braveApiKey)
@@ -80,6 +92,8 @@ data class DebugMenuState(
     val webSearchEnabled: Boolean = false,
     val webSearchProvider: WebSearchProviderId = WebSearchProviderId.DUCKDUCKGO,
     val braveApiKey: String = "",
+    val searxngUrl: String = "",
+    val readResultPages: Boolean = true,
 )
 
 sealed class DebugMenuSideEffects {

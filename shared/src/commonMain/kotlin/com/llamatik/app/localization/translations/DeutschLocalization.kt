@@ -377,8 +377,15 @@ Deine Prioritäten:
     override val webSearchEngine = "Suchmaschine"
     override val webSearchSources = "Quellen"
     override val agentModelFormatWarning = "Dieses Modell unterstützt Werkzeuge und Websuche nicht zuverlässig: Es hat nicht im erwarteten Format geantwortet, daher wurde die Anfrage aus seinem Text abgeleitet. Das Ergebnis kann falsch sein. Ein größeres Modell funktioniert meist besser."
+    override val agentUnverifiedLinksWarning = "Einige Links in dieser Antwort wurden nicht per Websuche gefunden, sie existieren daher möglicherweise nicht oder führen auf andere Seiten. Bitte vor der Verwendung prüfen. Aktiviere die Websuche in den Einstellungen, um Informationen nachzuschlagen."
+    override val webSearchFailed = "Die Websuche hat nicht funktioniert, daher habe ich nichts anzuzeigen. Ich erfinde keine Antwort."
+    override val webAccessDeclined = "Der Webzugriff wurde abgelehnt, daher wurde nichts nachgeschlagen."
     override val webSearchBraveKeyLabel = "Brave-Search-API-Schlüssel"
     override val webSearchBraveKeyHelp = "Ohne Schlüssel wird DuckDuckGo verwendet."
+    override val webSearchSearxngUrlLabel = "SearXNG-Adresse"
+    override val webSearchSearxngHelp = "Adresse deines eigenen SearXNG-Servers, zum Beispiel http://192.168.1.10:8080. Er muss JSON-Ergebnisse erlauben (search, formats, json in der settings.yml). Ohne Adresse wird DuckDuckGo verwendet."
+    override val webSearchReadPages = "Ergebnisseiten lesen"
+    override val webSearchReadPagesHelp = "Öffnet die ersten Ergebnisse und liest ihren Text, was bessere Antworten liefert. Diese Websites sehen die IP-Adresse dieses Geräts."
     override val webSearchConsentTitle = "Webzugriff erlauben?"
     override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
         if (isSearch) {
@@ -387,6 +394,7 @@ Deine Prioritäten:
             "Der Assistent möchte diese Seite lesen:\n$detail\n\nDas Gerät verbindet sich mit $destination, um sie herunterzuladen."
         }
     override val webSearchConsentPrivacy = "Dies nutzt das Internet und ist daher nicht mehr vollständig lokal. Die Suchmaschine und die beteiligten Websites können die IP-Adresse und die angeforderten Inhalte sehen. Gesendet werden nur der Suchtext oder die Seitenadresse, niemals der Chatverlauf oder Dateien. Webseiten können falsch sein oder versuchen, den Assistenten in die Irre zu führen."
+    override val webSearchConsentReadsPages = "Zur Beantwortung werden außerdem einige der Ergebnisseiten heruntergeladen und gelesen, sodass diese Websites die IP-Adresse dieses Geräts sehen."
     override val webSearchConsentAllowAlways = "Immer erlauben"
     override val webSearchConsentAllowOnce = "Nur dieses Mal"
     override val webSearchConsentDeny = "Nicht erlauben"

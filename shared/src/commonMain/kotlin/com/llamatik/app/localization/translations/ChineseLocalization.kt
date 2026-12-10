@@ -376,8 +376,15 @@ internal object ChineseLocalization : Localization {
     override val webSearchEngine = "搜索引擎"
     override val webSearchSources = "来源"
     override val agentModelFormatWarning = "此模型对工具和网页搜索的支持不够可靠：它没有按预期格式回复，因此根据其文本解读了请求。结果可能有误。通常更大的模型效果更好。"
+    override val agentUnverifiedLinksWarning = "此回答中的部分链接并非通过网络搜索找到，可能不存在或指向其他页面。使用前请先核实。请在设置中开启网页搜索以查询信息。"
+    override val webSearchFailed = "网页搜索未成功，因此没有可显示的内容。我不会编造答案。"
+    override val webAccessDeclined = "已拒绝访问网络，因此没有进行任何搜索。"
     override val webSearchBraveKeyLabel = "Brave Search API 密钥"
     override val webSearchBraveKeyHelp = "没有密钥时将使用 DuckDuckGo。"
+    override val webSearchSearxngUrlLabel = "SearXNG 地址"
+    override val webSearchSearxngHelp = "您自己的 SearXNG 服务器地址，例如 http://192.168.1.10:8080。它必须允许 JSON 结果（settings.yml 中 search 下的 formats 加入 json）。未填写地址时使用 DuckDuckGo。"
+    override val webSearchReadPages = "阅读搜索结果页面"
+    override val webSearchReadPagesHelp = "打开靠前的结果并读取其文字，可以得到更好的回答。这些网站会看到此设备的 IP 地址。"
     override val webSearchConsentTitle = "允许访问网络？"
     override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
         if (isSearch) {
@@ -386,6 +393,7 @@ internal object ChineseLocalization : Localization {
             "助手想要阅读此页面：\n$detail\n\n设备将连接到 $destination 以下载该页面。"
         }
     override val webSearchConsentPrivacy = "这会使用互联网，因此不再完全在设备本地运行。搜索引擎和相关网站可以看到 IP 地址以及所请求的内容。只会发送搜索文本或页面地址，绝不会发送聊天记录或文件。网页内容可能有误，或试图误导助手。"
+    override val webSearchConsentReadsPages = "为了回答问题，还会下载并阅读部分搜索结果页面，因此这些网站会看到此设备的 IP 地址。"
     override val webSearchConsentAllowAlways = "始终允许"
     override val webSearchConsentAllowOnce = "仅本次"
     override val webSearchConsentDeny = "不允许"

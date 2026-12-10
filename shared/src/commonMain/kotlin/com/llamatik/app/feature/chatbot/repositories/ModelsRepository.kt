@@ -26,6 +26,7 @@ import kotlinx.serialization.json.Json
 private const val DEFAULT_BUFFER_SIZE: Int = 64 * 1024
 private const val USER_IMPORTED_MODELS_KEY = "llamatik_user_imported_models_v1"
 private const val USER_CUSTOM_URL_MODELS_KEY = "llamatik_custom_url_models_v1"
+private const val LAST_GENERATE_MODEL_KEY = "llamatik_last_generate_model_v1"
 
 @Serializable
 private data class PersistedImportedModel(
@@ -404,6 +405,13 @@ class ModelsRepository(private val service: ServiceClient) {
             settings.remove(legacyName)
         }
         return legacyPath
+    }
+
+    /** The generation model the user last loaded, so the same one is loaded again after a restart. */
+    fun getLastGenerateModelName(): String = Settings().getString(LAST_GENERATE_MODEL_KEY, "")
+
+    fun saveLastGenerateModelName(modelName: String) {
+        Settings().putString(LAST_GENERATE_MODEL_KEY, modelName)
     }
 
     fun saveModelPath(modelName: String, modelPath: String) {

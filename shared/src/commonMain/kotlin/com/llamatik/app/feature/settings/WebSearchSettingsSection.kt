@@ -88,6 +88,22 @@ internal fun WebSearchSettingsSection(
                     onClick = { viewModel.onWebSearchProviderChanged(WebSearchProviderId.BRAVE) },
                     label = { Text(localization.webSearchBrave) },
                 )
+                FilterChip(
+                    selected = state.webSearchProvider == WebSearchProviderId.SEARXNG,
+                    onClick = { viewModel.onWebSearchProviderChanged(WebSearchProviderId.SEARXNG) },
+                    label = { Text(localization.webSearchSearxng) },
+                )
+            }
+            if (state.webSearchProvider == WebSearchProviderId.SEARXNG) {
+                OutlinedTextField(
+                    value = state.searxngUrl,
+                    onValueChange = viewModel::onSearxngUrlChanged,
+                    label = { Text(localization.webSearchSearxngUrlLabel) },
+                    supportingText = { Text(localization.webSearchSearxngHelp) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
             if (state.webSearchProvider == WebSearchProviderId.BRAVE) {
                 OutlinedTextField(
@@ -99,6 +115,24 @@ internal fun WebSearchSettingsSection(
                     visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                     modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(text = localization.webSearchReadPages, style = Typography.get().bodyMedium)
+                    Text(
+                        text = localization.webSearchReadPagesHelp,
+                        style = Typography.get().labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    )
+                }
+                Switch(
+                    checked = state.readResultPages,
+                    onCheckedChange = viewModel::onReadResultPagesChanged,
                 )
             }
         }

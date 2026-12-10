@@ -374,8 +374,15 @@ internal object PersianLocalization : Localization {
     override val webSearchEngine = "موتور جستجو"
     override val webSearchSources = "منابع"
     override val agentModelFormatWarning = "این مدل از ابزارها و جستجوی وب پشتیبانی قابل‌اعتمادی ندارد: پاسخ را در قالب مورد انتظار نداد و بنابراین درخواست از روی متن آن تفسیر شد. ممکن است نتیجه نادرست باشد. معمولاً مدل بزرگ‌تر بهتر کار می‌کند."
+    override val agentUnverifiedLinksWarning = "برخی پیوندهای این پاسخ با جستجو در وب پیدا نشده‌اند و ممکن است وجود نداشته باشند یا به صفحه‌های دیگری بروند. پیش از اعتماد به آن‌ها بررسی‌شان کنید. برای جستجوی اطلاعات، جستجوی وب را در تنظیمات فعال کنید."
+    override val webSearchFailed = "جستجوی وب کار نکرد و بنابراین چیزی برای نمایش ندارم. پاسخی از خودم نمی‌سازم."
+    override val webAccessDeclined = "دسترسی به وب رد شد و بنابراین چیزی جستجو نشد."
     override val webSearchBraveKeyLabel = "کلید API برای Brave Search"
     override val webSearchBraveKeyHelp = "بدون کلید، از DuckDuckGo استفاده می‌شود."
+    override val webSearchSearxngUrlLabel = "نشانی SearXNG"
+    override val webSearchSearxngHelp = "نشانی سرور SearXNG خودتان، مثلاً http://192.168.1.10:8080. باید نتایج JSON را مجاز کند (در settings.yml بخش search، formats، مقدار json). بدون نشانی از DuckDuckGo استفاده می‌شود."
+    override val webSearchReadPages = "خواندن صفحه‌های نتایج"
+    override val webSearchReadPagesHelp = "نتایج برتر را باز می‌کند و متن آن‌ها را می‌خواند که پاسخ‌های بهتری می‌دهد. آن سایت‌ها نشانی IP این دستگاه را می‌بینند."
     override val webSearchConsentTitle = "اجازهٔ دسترسی به وب داده شود؟"
     override fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
         if (isSearch) {
@@ -384,6 +391,7 @@ internal object PersianLocalization : Localization {
             "دستیار می‌خواهد این صفحه را بخواند:\n$detail\n\nدستگاه برای دانلود آن به $destination متصل می‌شود."
         }
     override val webSearchConsentPrivacy = "این کار از اینترنت استفاده می‌کند و بنابراین دیگر کاملاً روی دستگاه نیست. موتور جستجو و سایت‌های درگیر می‌توانند نشانی IP و آنچه را درخواست می‌شود ببینند. فقط متن جستجو یا نشانی صفحه ارسال می‌شود و هرگز تاریخچهٔ گفتگو یا فایل‌ها ارسال نمی‌شوند. صفحه‌های وب ممکن است نادرست باشند یا بخواهند دستیار را گمراه کنند."
+    override val webSearchConsentReadsPages = "برای پاسخ دادن، چند صفحهٔ نتایج نیز دانلود و خوانده می‌شود، بنابراین آن سایت‌ها نشانی IP این دستگاه را می‌بینند."
     override val webSearchConsentAllowAlways = "همیشه اجازه بده"
     override val webSearchConsentAllowOnce = "فقط این بار"
     override val webSearchConsentDeny = "اجازه نده"

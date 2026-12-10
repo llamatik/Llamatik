@@ -102,6 +102,41 @@ class AgentPlanner(
         return planResult ?: PlannerResult.Failure("No plan generated")
     }
 
+    /**
+     * Asks the model for a short web search query for [userMessage], using the last turns to understand
+     * follow-ups. Plain text rather than JSON, which small models manage far more reliably. Falls back to
+     * the user's own words when the reply is empty or looks like something else.
+     */
+    suspend fun writeSearchQuery(userMessage: String, history: List<ChatMessage>): String {
+        val system = """
+Write ONE short web search query (3 to 8 words) for the user's last request. Use the conversation to understand follow-up requests.
+Use the user's language. Do not add places, brands or words the user did not ask for.
+Reply with ONLY the query: no quotes, no explanation, no list.
+""".trimIndent()
+        val messages = history.takeLast(4) + ChatMessage(ChatMessage.Role.User, userMessage)
+        val reply = StringBuilder()
+        ChatRunner.stream(
+            system = system,
+            messages = messages,
+            template = Gemma3,
+            maxTokens = 40,
+            backend = backend,
+            onDelta = { reply.append(it) },
+            onComplete = {},
+            onError = { Logger.w("AgentPlanner: query writing failed: $it") },
+        )
+        return cleanQuery(reply.toString()) ?: userMessage.trim().take(MAX_QUERY_CHARS)
+    }
+
+    private fun cleanQuery(raw: String): String? {
+        val line = raw.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() } ?: return null
+        val query = line
+            .replace(Regex("""^(search query|query|búsqueda|consulta)\s*[:=-]\s*""", RegexOption.IGNORE_CASE), "")
+            .trim().trim('"', '\'', '`', '“', '”', '«', '»').trim()
+        if (query.isEmpty() || '{' in query || query.startsWith("web.", ignoreCase = true)) return null
+        return query.take(MAX_QUERY_CHARS)
+    }
+
     internal fun parsePlan(raw: String): PlannerResult {
         // The model wrote a call as text (web.search {query: "..."}) instead of the JSON plan.
         // Web tools only read; an introductory sentence before such a call does not change what is asked.
@@ -116,27 +151,20 @@ class AgentPlanner(
         val planOnly = raw.trimStart().startsWith("{") || (prose.isBlank() && raw.contains('{'))
         if (!planOnly) return PlannerResult.ConversationalResponse(prose)
 
-        // A plan cut off by the token limit never closes. Showing it would show raw JSON.
-        val jsonBlock = extractFirstJsonBlock(raw)
-            ?: return PlannerResult.ConversationalResponse(
+        // The braces do not balance: either a plan cut off by the token limit, or a good plan followed by
+        // broken text. A complete steps array is still run; anything else must not show as raw JSON.
+        val jsonBlock = extractFirstJsonBlock(raw) ?: run {
+            salvagedPlan(raw)?.let { return it }
+            return PlannerResult.ConversationalResponse(
                 if (planKeys.containsMatchIn(raw)) unreadablePlanMessage() else raw.trim(),
             )
+        }
 
-        return runCatching {
-            val plan = json.decodeFromJsonElement(ExecutionPlan.serializer(), normalizePlan(jsonBlock))
-            // Validate all tool ids exist
-            val unknown = plan.steps.mapNotNull { step ->
-                step.toolId.takeUnless { toolRegistry.get(it) != null }
-            }
-            if (unknown.isNotEmpty()) {
-                // The model asked for something this device has no tool for (e.g. the calendar on desktop).
-                // Say so instead of reporting an AI failure.
-                Logger.w("AgentPlanner: model requested unknown tools: ${unknown.joinToString()}")
-                return PlannerResult.ConversationalResponse(unavailableToolsMessage())
-            }
-            PlannerResult.Plan(plan)
-        }.getOrElse {
+        return runCatching { planResult(normalizePlan(jsonBlock), recovered = false) }.getOrElse {
             Logger.w("AgentPlanner: JSON parse failed for block: $jsonBlock — ${it.message}")
+            // Small models sometimes follow a correct plan with broken extra text (a duplicate of the plan
+            // as a badly quoted string, a stray bracket). The steps array itself is still good.
+            salvagedPlan(raw)?.let { return it }
             // Something shaped like a plan that cannot be read is not an answer to show; any other JSON
             // the user may have asked for is.
             if (looksLikePlan(jsonBlock)) {
@@ -145,6 +173,64 @@ class AgentPlanner(
                 PlannerResult.ConversationalResponse(raw.trim())
             }
         }
+    }
+
+    /** The plan in the first complete `steps` array of [raw], marked as recovered, or null. */
+    private fun salvagedPlan(raw: String): PlannerResult? {
+        val steps = salvageSteps(raw) ?: return null
+        return runCatching { planResult(normalizePlan("""{"steps": $steps}"""), recovered = true) }.getOrNull()
+    }
+
+    /** Turns a plan object into a result: the plan, or an explanation when it asks for tools that do not exist. */
+    private fun planResult(plan: JsonObject, recovered: Boolean): PlannerResult {
+        val decoded = json.decodeFromJsonElement(ExecutionPlan.serializer(), plan)
+        // Validate all tool ids exist
+        val unknown = decoded.steps.mapNotNull { step ->
+            step.toolId.takeUnless { toolRegistry.get(it) != null }
+        }
+        if (unknown.isNotEmpty()) {
+            // The model asked for something this device has no tool for (e.g. the calendar on desktop).
+            // Say so instead of reporting an AI failure.
+            Logger.w("AgentPlanner: model requested unknown tools: ${unknown.joinToString()}")
+            return PlannerResult.ConversationalResponse(unavailableToolsMessage())
+        }
+        return PlannerResult.Plan(decoded, recoveredFromText = recovered)
+    }
+
+    /**
+     * The text of the first complete `"steps": [ ... ]` array in [raw], or null when there is none (for
+     * example a plan cut off by the token limit, which is deliberately not run half way).
+     * Brackets inside strings are ignored.
+     */
+    private fun salvageSteps(raw: String): String? {
+        val open = Regex(""""steps"\s*:\s*\[""").find(raw)?.range?.last ?: return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (i in open until raw.length) {
+            val c = raw[i]
+            if (inString) {
+                when {
+                    escaped -> escaped = false
+                    c == '\\' -> escaped = true
+                    c == '"' -> inString = false
+                }
+                continue
+            }
+            when (c) {
+                '"' -> inString = true
+                '[' -> depth++
+                ']' -> {
+                    depth--
+                    if (depth == 0) return raw.substring(open, i + 1)
+                }
+            }
+        }
+        return null
+    }
+
+    private companion object {
+        const val MAX_QUERY_CHARS = 120
     }
 
     private fun toolIds(): Set<String> = toolRegistry.allTools().map { ToolCallText.normalise(it.id) }.toSet()
@@ -212,12 +298,12 @@ class AgentPlanner(
         val canPlanMore = request.allowTools && webToolsAvailable()
 
         val ending = if (canPlanMore) {
-            """Answer the user's request in plain text using these results. Be concise. For a list, use short lines and name the site each item came from. If the results do not contain the answer, say so plainly.
+            """Answer the user's request in plain text using these results. Be concise but informative: for a list, give each item as a short line with its name, the key facts from the results (such as the price, if the results mention one) and its link. Use only links that appear in the results; never invent links, prices or product names. If the results do not show something (for example a price), say you could not see it. If they do not contain the answer, say so plainly.
 
 Only if the results are not enough, reply with ONLY this JSON instead, with no other text. Use web.fetch with a url taken from the results to read one page, or web.search with a different query to search again:
 {"steps": [{"tool": "web.fetch", "arguments": {"url": "<url from the results>"}, "stepId": "step_1", "dependsOn": []}], "confidence": 0.9, "requiresConfirmation": false, "reasoningSummary": "read the page", "estimatedRisk": "LOW"}"""
         } else {
-            """Answer the user's request in plain text using these results. Be concise. For a list, use short lines and name the site each item came from. If the results do not contain the answer, or a step failed or was declined by the user, say so plainly. Do not output JSON and do not ask to use tools."""
+            """Answer the user's request in plain text using these results. Be concise but informative: for a list, give each item as a short line with its name, the key facts from the results (such as the price, if the results mention one) and its link. Use only links that appear in the results; never invent links, prices or product names. If the results do not show something (for example a price), say you could not see it. If they do not contain the answer, or a step failed or was declined by the user, say so plainly. Do not output JSON and do not ask to use tools."""
         }
 
         return """
