@@ -49,11 +49,21 @@ private data class ImportedModelStore(
 )
 
 @Serializable
+private data class PersistedExtraFile(
+    val url: String,
+    @SerialName("size_mb") val sizeMb: Int = 0,
+)
+
+@Serializable
 private data class PersistedCustomUrlModel(
     val name: String,
     val url: String,
     val category: String,
     @SerialName("local_path") val localPath: String? = null,
+    // Known for models imported from Hugging Face; 0 for ones added by pasting a link.
+    @SerialName("size_mb") val sizeMb: Int = 0,
+    // The other files of a split model (the url is the first shard).
+    @SerialName("extra_files") val extraFiles: List<PersistedExtraFile> = emptyList(),
 )
 
 @Serializable
@@ -547,7 +557,8 @@ class ModelsRepository(private val service: ServiceClient) {
                     val model = LlamaModel(
                         name = persisted.name,
                         url = persisted.url,
-                        sizeMb = 0,
+                        sizeMb = persisted.sizeMb,
+                        extraFiles = persisted.extraFiles.map { ModelFile(it.url, it.sizeMb) },
                         localPath = persisted.localPath,
                         // A blank URL marks a local file referenced in place (never downloaded).
                         source = if (persisted.url.isBlank()) ModelSource.UserImported else ModelSource.CustomUrlDownload,
@@ -563,7 +574,16 @@ class ModelsRepository(private val service: ServiceClient) {
             .filterNot { it.name == model.name }
             .toMutableList()
             .apply {
-                add(PersistedCustomUrlModel(name = model.name, url = model.url, category = category.key, localPath = model.localPath))
+                add(
+                    PersistedCustomUrlModel(
+                        name = model.name,
+                        url = model.url,
+                        category = category.key,
+                        localPath = model.localPath,
+                        sizeMb = model.sizeMb,
+                        extraFiles = model.extraFiles.map { PersistedExtraFile(it.url, it.sizeMb) },
+                    ),
+                )
             }
         writeCustomUrlStore(CustomUrlModelStore(updated))
     }

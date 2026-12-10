@@ -16,6 +16,12 @@ struct iOSApp: App {
             // the screen edges and Compose sees zero insets, which skews the bars' padding.
             ContentView()
                 .ignoresSafeArea(.all)
+                // "Use this model, Llamatik" on Hugging Face: llamatik://open_from_hf?model=...
+                // The shared code validates the link and keeps it until the UI is ready, so this is
+                // safe on a cold start and when the app is already open.
+                .onOpenURL { url in
+                    _ = IncomingLinks.shared.handle(rawLink: url.absoluteString)
+                }
         }
     }
 }

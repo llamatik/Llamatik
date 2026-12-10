@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Llamatik (link handler)
+Comment=Opens llamatik:// links, such as "Use this model" on Hugging Face
+Exec=/opt/llamatik/bin/Llamatik %u
+Icon=llamatik
+Terminal=false
+NoDisplay=true
+Categories=Utility;
+MimeType=x-scheme-handler/llamatik;

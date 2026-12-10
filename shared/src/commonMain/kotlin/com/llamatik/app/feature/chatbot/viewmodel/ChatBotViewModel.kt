@@ -148,6 +148,7 @@ class ChatBotViewModel(
     val systemPromptOverride: String? = null,
     private val rootNavigatorRepository: RootNavigatorRepository? = null,
     private val serverConnectionRepository: ServerConnectionRepository? = null,
+    private val modelImports: com.llamatik.app.feature.deeplink.ModelImports? = null,
 ) : ScreenModel {
     val localization = getCurrentLocalization()
 
@@ -1921,6 +1922,49 @@ class ChatBotViewModel(
             }
         }
         downloadJobs[url] = job
+    }
+
+    /**
+     * Models chosen from a Hugging Face link download in the app ([com.llamatik.app.feature.deeplink.ModelImports]),
+     * not here. This shows their progress like any other download, adds a finished one to the lists, and loads
+     * it when the import screen asks.
+     */
+    private fun observeModelImports() {
+        val imports = modelImports ?: return
+        screenModelScope.launch {
+            imports.downloads.collect { all ->
+                all.forEach { (url, download) ->
+                    val wanted = when (val status = download.status) {
+                        is com.llamatik.app.feature.deeplink.ImportStatus.Running -> DownloadState(inProgress = true, progress = status.percent)
+                        is com.llamatik.app.feature.deeplink.ImportStatus.Finished -> DownloadState(progress = 100, done = true)
+                        is com.llamatik.app.feature.deeplink.ImportStatus.Failed -> DownloadState(error = status.message)
+                    }
+                    if (_downloadStates.value[url] != wanted) updateDownload(url) { wanted }
+                }
+            }
+        }
+        screenModelScope.launch {
+            imports.completed.collect { imported -> addImportedModel(imported.model, imported.category) }
+        }
+        screenModelScope.launch(AppDispatchersIO) {
+            imports.loads.collect { imported ->
+                autoLoadCustomModel(imported.model, imported.model.localPath.orEmpty(), imported.category)
+            }
+        }
+    }
+
+    private fun addImportedModel(model: LlamaModel, category: ModelCategory) {
+        fun List<LlamaModel>.withModel() =
+            if (any { it.url == model.url }) map { if (it.url == model.url) model else it } else this + model
+        _state.update { s ->
+            when (category) {
+                ModelCategory.Generate -> s.copy(generateModels = s.generateModels.withModel())
+                ModelCategory.Stt -> s.copy(sttModels = s.sttModels.withModel())
+                ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels.withModel())
+                ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels.withModel())
+                ModelCategory.Embed -> s.copy(embedModels = s.embedModels.withModel())
+            }
+        }
     }
 
     private suspend fun autoLoadCustomModel(model: LlamaModel, path: String, category: ModelCategory) {
