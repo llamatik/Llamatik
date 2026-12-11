@@ -329,6 +329,15 @@ kotlin {
                 dependsOn(mergeTask)
             }
 
+            // The .def files embed libllama_merged.a into the cinterop klib (staticLibraries=), but
+            // it is only found through -libraryPath, so Gradle does not see it as an input. Without
+            // this, a rebuilt native lib leaves the klib (and the app framework) on the stale copy.
+            fun trackMergedLib(task: Task) {
+                task.inputs.file("$libPath/libllama_merged.a")
+                    .withPropertyName("llamaMergedLib")
+                    .withPathSensitivity(PathSensitivity.NONE)
+            }
+
             arch.compilations.getByName("main").cinterops {
                 create("llama") {
                     val defFileName = "llama_ios.def"
@@ -339,7 +348,7 @@ kotlin {
                         "-I${projectDir}/src/iosMain/c_interop/include"
                     )
                     extraOpts("-libraryPath", libPath)
-                    tasks.named(interopProcessingTaskName).configure { dependsOn(mergeTask) }
+                    tasks.named(interopProcessingTaskName).configure { dependsOn(mergeTask); trackMergedLib(this) }
                 }
 
                 create("whisper") {
@@ -348,7 +357,7 @@ kotlin {
                     packageName("com.llamatik.core.platform.whisper")
                     compilerOpts("-I${projectDir}/src/iosMain/c_interop/include")
                     extraOpts("-libraryPath", libPath)
-                    tasks.named(interopProcessingTaskName).configure { dependsOn(mergeTask) }
+                    tasks.named(interopProcessingTaskName).configure { dependsOn(mergeTask); trackMergedLib(this) }
                 }
 
                 create("stableDiffusion") {
@@ -360,7 +369,7 @@ kotlin {
                         "-I${rootDir}/stable-diffusion.cpp/include"
                     )
                     extraOpts("-libraryPath", libPath)
-                    tasks.named(interopProcessingTaskName).configure { dependsOn(mergeTask) }
+                    tasks.named(interopProcessingTaskName).configure { dependsOn(mergeTask); trackMergedLib(this) }
                 }
 
                 create("multimodal") {
@@ -369,7 +378,7 @@ kotlin {
                     packageName("com.llamatik.core.platform.vlm")
                     compilerOpts("-I${projectDir}/src/iosMain/c_interop/include")
                     extraOpts("-libraryPath", libPath)
-                    tasks.named(interopProcessingTaskName).configure { dependsOn(mergeTask) }
+                    tasks.named(interopProcessingTaskName).configure { dependsOn(mergeTask); trackMergedLib(this) }
                 }
             }
 

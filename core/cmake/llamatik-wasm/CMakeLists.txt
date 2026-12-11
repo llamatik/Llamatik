@@ -26,6 +26,12 @@ set(LLAMA_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 
+# stable-diffusion.cpp compiles itself with GGML_MAX_NAME=160 (see its CMakeLists) but links
+# against llama.cpp's ggml here. Every translation unit that touches struct ggml_tensor (ggml,
+# llama, mtmd, whisper, SD, our JNI) must agree on its size, otherwise SD's tensor copies overrun
+# ggml contexts and corrupt neighbouring tensors (GGML_ASSERT/abort crashes in image generation).
+# Set directory-wide, before any subproject is added, so object libraries get it too.
+add_compile_definitions(GGML_MAX_NAME=160)
 add_subdirectory("${LLAMA_CPP_DIR}" "${CMAKE_BINARY_DIR}/llama")
 
 # Emscripten's INT64_C is `long` but int64_t is `long long`; llama.cpp mixes them in std::max({...}).
