@@ -2,9 +2,9 @@ name: Basic CI
 
 on:
   push:
-    branches: [ "master" ]
+    branches: [ "main" ]
   pull_request:
-    branches: [ "master" ]
+    branches: [ "main" ]
 
 jobs:
   build:
@@ -24,5 +24,10 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
-      - name: Build with Gradle
-        run: ./gradlew build
+      # A full `./gradlew build` cannot pass on Linux: the iOS sources need the cinterop bindings,
+      # which are generated only on macOS, and the native libraries need the git submodules. Run
+      # the JVM tests, which need neither.
+      - name: Run the JVM tests
+        env:
+          LLAMATIK_SKIP_NATIVE_BUILD: "1"
+        run: ./gradlew :core:jvmTest :sdk:jvmTest :server-lib:jvmTest
