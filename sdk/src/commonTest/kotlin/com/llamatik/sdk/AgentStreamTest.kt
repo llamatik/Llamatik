@@ -13,6 +13,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -90,7 +91,12 @@ class AgentStreamTest {
 
     @Test
     fun streamWaitsForAnAsyncBackendToComplete() = runTest {
-        val chunks = agentWith(AsyncBackend(tokens)).stream("Hi").toList()
+        // The backend emits from a real thread, so the agent's idle timeout must run on real time.
+        // Under runTest's virtual time the scheduler skips the timeout ahead whenever that thread
+        // is slow, and the turn ends early with only part of the answer.
+        val chunks = withContext(Dispatchers.Default) {
+            agentWith(AsyncBackend(tokens)).stream("Hi").toList()
+        }
 
         assertEquals(tokens, deltas(chunks))
         val done = assertIs<AgentStreamChunk.Done>(chunks.last())
