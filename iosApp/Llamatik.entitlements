@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Universal Links: https://www.llamatik.com/open_from_hf opens the app once the domain's
+	     apple-app-site-association file lists it. See docs/HUGGING_FACE_DEEP_LINKS.md. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:www.llamatik.com</string>
+	</array>
+</dict>
+</plist>

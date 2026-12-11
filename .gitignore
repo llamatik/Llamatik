@@ -54,3 +54,6 @@ composeApp-release.aab
 
 release/
 LLAMATIK.md
+
+# Notes to help write pull requests; not part of the project
+PR_DESCRIPTION.md

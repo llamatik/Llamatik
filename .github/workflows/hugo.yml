@@ -150,6 +150,13 @@ jobs:
             --minify \
             --baseURL "${{ steps.pages.outputs.base_url }}/"
 
+      # The domain-association files live in a hidden folder (.well-known). Fail the build if they are
+      # missing or malformed, so a deploy never silently loses Android App Links or Universal Links.
+      - name: Check the open_from_hf page and association files
+        run: |
+          node --test homepage/tests/open-from-hf.test.js
+          python3 homepage/tests/check-site.py --dir homepage/public
+
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:
@@ -165,3 +172,24 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4
+
+      # Pages publishes the artifact, which can leave out hidden files, and it sets the content types itself.
+      # Check what is really served (a few tries, because the CDN caches for up to ten minutes).
+      - name: Check out the checks
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            homepage/tests
+            iosApp/Llamatik.xcodeproj/project.pbxproj
+          sparse-checkout-cone-mode: false
+
+      # Reports, without failing the deploy: it stays red-flagged in the log until the Android signing
+      # fingerprints are published in assetlinks.json.
+      - name: Check the deployed association files
+        continue-on-error: true
+        run: |
+          for i in 1 2 3 4 5 6; do
+            if python3 homepage/tests/check-site.py --url https://www.llamatik.com; then exit 0; fi
+            sleep 60
+          done
+          exit 1

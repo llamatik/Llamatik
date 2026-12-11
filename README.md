@@ -214,7 +214,7 @@ The **Llamatik App** showcases:
 
 ### 🤗 Open models from Hugging Face
 
-The app handles `llamatik://open_from_hf?model=<owner/repo>[&file=<path>]` links, which is what "Use this model" on Hugging Face sends. See [docs/HUGGING_FACE_DEEP_LINKS.md](docs/HUGGING_FACE_DEEP_LINKS.md) for the format, the supported platforms, and how to test it.
+"Use this model → Llamatik" on a Hugging Face model page opens `https://www.llamatik.com/open_from_hf?model=<owner/repo>[&file=<path>]`: the app on Android and iOS once the domain is verified, otherwise a web page with an **Open in Llamatik** button (`llamatik://`) and download links. Nothing is downloaded until you confirm in the app. See [docs/HUGGING_FACE_DEEP_LINKS.md](docs/HUGGING_FACE_DEEP_LINKS.md) for the format, platform status, what is still missing (signing fingerprints, deployment) and how to test it.
 
 ---
 
