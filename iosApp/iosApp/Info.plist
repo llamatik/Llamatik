@@ -46,6 +46,10 @@
 	<string>Llamatik discovers and connects to Llamatik servers on your local network.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Llamatik uses the microphone for speech-to-text dictation.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Llamatik saves the images and videos you generate to your photo library.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Llamatik saves the images and videos you generate to your photo library.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
