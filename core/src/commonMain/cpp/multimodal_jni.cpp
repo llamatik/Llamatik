@@ -4,7 +4,6 @@
 #include "mtmd-helper.h"
 
 #include <string>
-#include <sstream>
 #include <atomic>
 #include <algorithm>
 #include <cstring>
@@ -83,11 +82,28 @@ static bool resolve_vlm_stream_methods(JNIEnv *env, jobject cb, VlmStreamMethods
     return m.onDelta && m.onComplete && m.onError;
 }
 
+// Wraps the image marker and the user's prompt in the model's chat template, as a user turn followed
+// by the start of the assistant turn. Instruction-tuned vision models need that framing: given the bare
+// text, some (Qwen3-Omni, for one) end their answer at once and the caller receives nothing. Falls back
+// to the bare text when the model has no template or llama.cpp does not recognise it.
 static std::string build_vlm_prompt(const char *user_prompt) {
-    std::ostringstream oss;
-    oss << mtmd_default_marker() << "\n";
-    oss << (user_prompt && user_prompt[0] ? user_prompt : "Describe this image.");
-    return oss.str();
+    std::string content = mtmd_default_marker();
+    content += "\n";
+    content += (user_prompt && user_prompt[0] ? user_prompt : "Describe this image.");
+
+    const char *tmpl = mm_model ? llama_model_chat_template(mm_model, nullptr) : nullptr;
+    if (!tmpl) return content;
+
+    llama_chat_message msg{"user", content.c_str()};
+    std::string buf(content.size() * 2 + 512, '\0');
+    int32_t n = llama_chat_apply_template(tmpl, &msg, 1, true, buf.data(), (int32_t)buf.size());
+    if (n > (int32_t)buf.size()) {
+        buf.resize((size_t)n);
+        n = llama_chat_apply_template(tmpl, &msg, 1, true, buf.data(), (int32_t)buf.size());
+    }
+    if (n < 0) return content;
+    buf.resize((size_t)n);
+    return buf;
 }
 
 // Core streaming after image tokens are prefilled.
