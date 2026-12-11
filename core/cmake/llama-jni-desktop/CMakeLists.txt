@@ -78,6 +78,25 @@ if(NOT DEFINED GGML_NATIVE)
     set(GGML_NATIVE OFF CACHE BOOL "ggml: optimize the build for the current system (OFF = portable)" FORCE)
 endif()
 
+# Local memory-safety checks, never for a release build: instruments every target (llama.cpp,
+# whisper.cpp, stable-diffusion.cpp and our glue) with AddressSanitizer and UndefinedBehaviorSanitizer,
+# and builds the llamatik_native_check executable that drives the native code under them.
+# Run it with core/cmake/llama-jni-desktop/native-check/run.sh.
+option(LLAMATIK_SANITIZE "Build with ASan and UBSan and add the llamatik_native_check executable" OFF)
+# The check executable alone, without sanitizers: for macOS `leaks`, which cannot run under ASan.
+option(LLAMATIK_NATIVE_CHECK "Add the llamatik_native_check executable" OFF)
+if(LLAMATIK_SANITIZE)
+    set(LLAMATIK_NATIVE_CHECK ON)
+    if(MSVC)
+        message(FATAL_ERROR "LLAMATIK_SANITIZE needs Clang or GCC")
+    endif()
+    add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer -g)
+    add_link_options(-fsanitize=address,undefined)
+endif()
+if(LLAMATIK_NATIVE_CHECK AND CMAKE_VERSION VERSION_LESS 3.15)
+    message(FATAL_ERROR "llamatik_native_check needs CMake 3.15 or newer")
+endif()
+
 if(WIN32)
     # MSVC 14.40+ makes std::mutex's constructor constexpr. A statically-initialised std::mutex
     # (e.g. g_mu in whisper_stt.cpp) then crashes with a null dereference inside msvcp140.dll when
@@ -387,3 +406,33 @@ if(NOT DEFINED LLAMATIK_JNI_NAME OR LLAMATIK_JNI_NAME STREQUAL "")
     set(LLAMATIK_JNI_NAME "llama_jni")
 endif()
 set_target_properties(llama_jni PROPERTIES OUTPUT_NAME "${LLAMATIK_JNI_NAME}")
+
+# ---- Check executable (LLAMATIK_NATIVE_CHECK, implied by LLAMATIK_SANITIZE) ----
+# Compiles the same glue sources as llama_jni, plus the wasm and iOS C APIs, into one executable
+# that starts its own JVM and calls the JNI entry points directly. See native-check/run.sh.
+if(LLAMATIK_NATIVE_CHECK)
+    add_executable(llamatik_native_check
+        "${CMAKE_CURRENT_LIST_DIR}/native-check/native_check.cpp"
+        ${LLAMA_JNI_SOURCES}
+        "${REPO_ROOT}/core/src/commonMain/cpp/llamatik_wasm_api.cpp"
+        # deprecation-warning.cpp is a stand-alone tool with its own main().
+        $<FILTER:$<TARGET_OBJECTS:mtmd_sources>,EXCLUDE,deprecation-warning>
+    )
+    if(HAVE_SD)
+        target_sources(llamatik_native_check PRIVATE
+            "${REPO_ROOT}/core/src/iosMain/cpp/stable_diffusion_embed.cpp")
+    endif()
+    get_target_property(_jni_includes llama_jni INCLUDE_DIRECTORIES)
+    target_include_directories(llamatik_native_check PRIVATE ${_jni_includes} "${REPO_ROOT}/core/src/commonMain/cpp")
+    get_target_property(_jni_links llama_jni LINK_LIBRARIES)
+    target_link_libraries(llamatik_native_check PRIVATE ${_jni_links} ${JAVA_JVM_LIBRARY})
+    target_compile_definitions(llamatik_native_check PRIVATE
+        LLAMATIK_REPO_ROOT="${REPO_ROOT}"
+        EMSCRIPTEN_KEEPALIVE=
+        $<$<BOOL:${HAVE_SD}>:LLAMATIK_CHECK_SD=1>
+        $<$<BOOL:${HAVE_WHISPER}>:LLAMATIK_CHECK_WHISPER=1>)
+    if(APPLE)
+        get_filename_component(_jvm_dir "${JAVA_JVM_LIBRARY}" DIRECTORY)
+        set_target_properties(llamatik_native_check PROPERTIES BUILD_RPATH "${_jvm_dir}")
+    endif()
+endif()
