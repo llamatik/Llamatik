@@ -1,10 +1,14 @@
 [
   {
-    "relation": ["delegate_permission/common.handle_all_urls"],
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
     "target": {
       "namespace": "android_app",
       "package_name": "com.llamatik.app.android",
-      "sha256_cert_fingerprints": []
+      "sha256_cert_fingerprints": [
+        "F4:D7:34:C3:E8:7A:5F:71:0A:73:72:AE:44:B5:8E:1C:3B:44:F5:43:43:E2:C1:83:EC:4C:B8:26:F0:7E:62:6D"
+      ]
     }
   }
 ]
