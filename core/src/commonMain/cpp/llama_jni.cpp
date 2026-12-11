@@ -552,3 +552,10 @@ Java_com_llamatik_core_platform_LlamaBridge_shutdown(
     llama_embed_free();
     llama_generate_free();
 }
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeBeginShutdown(
+        JNIEnv * /*env*/, jobject, jint timeout_ms) {
+    return llama_begin_shutdown((int)timeout_ms) ? JNI_TRUE : JNI_FALSE;
+}

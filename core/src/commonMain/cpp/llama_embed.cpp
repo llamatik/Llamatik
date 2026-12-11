@@ -18,6 +18,8 @@
 #include <system_error>
 #include <set>
 #include <mutex>
+#include <thread>
+#include <chrono>
 #include <unordered_map>
 #include <cinttypes>
 
@@ -71,6 +73,26 @@ static struct llama_context *gen_ctx    = nullptr;
 
 static bool g_backend_inited = false;
 static std::atomic<bool> g_cancel_requested{false};
+
+// Entry points that use a loaded model or context count themselves in g_active_calls for their whole
+// run, and refuse to start once llama_begin_shutdown() has set g_shutting_down. The free functions stay
+// unguarded, because the shutdown calls them after the counter reaches zero. The counter is raised
+// before the flag is read and the shutdown sets the flag before it reads the counter (both sequentially
+// consistent), so a call either sees the flag or is seen by the shutdown, never neither.
+static std::atomic<int>  g_active_calls{0};
+static std::atomic<bool> g_shutting_down{false};
+
+struct ActiveCall {
+    bool ok;
+    ActiveCall() { g_active_calls.fetch_add(1); ok = !g_shutting_down.load(); }
+    ~ActiveCall() { g_active_calls.fetch_sub(1); }
+    ActiveCall(const ActiveCall &) = delete;
+    ActiveCall &operator=(const ActiveCall &) = delete;
+};
+
+#define LLAMATIK_ENTER_OR(...) \
+    ActiveCall llamatik_active_call_; \
+    if (!llamatik_active_call_.ok) { __VA_ARGS__; }
 
 // Generation parameters
 static std::atomic<float> g_temperature{0.55f};
@@ -578,6 +600,7 @@ extern "C" {
 // ===================== Embeddings =====================
 
 bool llama_embed_init(const char *model_path) {
+    LLAMATIK_ENTER_OR(return false);
     dbg_init();
     if (!g_backend_inited) {
         llama_backend_init();
@@ -606,6 +629,7 @@ void llama_generate_cancel(void) {
 }
 
 float *llama_embed(const char *input) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!ctx || !model || !input) return nullptr;
 
     std::vector<llama_token> tokens(1024);
@@ -678,6 +702,7 @@ static void free_generator_keep_backend() {
 }
 
 bool llama_generate_init(const char *model_path) {
+    LLAMATIK_ENTER_OR(return false);
     std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
     dbg_init();
     if (!g_backend_inited) { llama_backend_init(); g_backend_inited = true; }
@@ -718,6 +743,7 @@ bool llama_generate_init(const char *model_path) {
 }
 
 char *llama_generate(const char *prompt) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -813,6 +839,7 @@ char *llama_generate_chat(const char *system_prompt,
 }
 
 char *llama_generate_json_schema(const char *prompt, const char *json_schema) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -902,6 +929,7 @@ void llama_generate_stream(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    LLAMATIK_ENTER_OR(if (on_error) on_error("shutting down", user); return);
     if (!gen_ctx || !gen_model || !prompt) {
         if (on_error) on_error("generator not ready", user);
         return;
@@ -1157,6 +1185,7 @@ static void llama_generate_json_schema_stream_impl(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    LLAMATIK_ENTER_OR(if (on_error) on_error("shutting down", user); return);
     if (!gen_ctx || !gen_model || !prompt) { if (on_error) on_error("generator not ready", user); return; }
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -1299,12 +1328,14 @@ void llama_generate_set_params(float temperature,
 // ===================== KV session support =====================
 
 bool llama_generate_session_reset(void) {
+    LLAMATIK_ENTER_OR(return false);
     if (!gen_ctx) return false;
     session_hard_reset_context();
     return true;
 }
 
 bool llama_generate_session_save(const char *path_session) {
+    LLAMATIK_ENTER_OR(return false);
     if (!gen_ctx || !path_session) return false;
     return llama_state_save_file(gen_ctx, path_session,
             gen_session_tokens.empty() ? nullptr : gen_session_tokens.data(),
@@ -1312,6 +1343,7 @@ bool llama_generate_session_save(const char *path_session) {
 }
 
 bool llama_generate_session_load(const char *path_session) {
+    LLAMATIK_ENTER_OR(return false);
     if (!gen_ctx || !path_session) return false;
     const int cap = std::max(1, (int)llama_n_ctx(gen_ctx));
     gen_session_tokens.resize(cap);
@@ -1325,6 +1357,7 @@ bool llama_generate_session_load(const char *path_session) {
 }
 
 char *llama_generate_continue(const char *prompt) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
     if (!session_is_active()) return llama_generate(prompt);
 
@@ -1408,6 +1441,7 @@ void llama_generate_continue_stream(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    LLAMATIK_ENTER_OR(if (on_error) on_error("shutting down", user); return);
     if (!gen_ctx || !gen_model || !prompt) {
         if (on_error) on_error("generator not ready", user);
         return;
@@ -1552,6 +1586,7 @@ void llama_generate_continue_stream(const char *prompt,
 // ===================== MTP API =====================
 
 bool llama_mtp_init(const char *model_path, int draft_len) {
+    LLAMATIK_ENTER_OR(return false);
     if (!gen_model || !gen_ctx || !model_path) return false;
     if (g_mtp_ctx)   { llama_free(g_mtp_ctx);        g_mtp_ctx   = nullptr; }
     if (g_mtp_model) { llama_model_free(g_mtp_model); g_mtp_model = nullptr; }
@@ -1612,6 +1647,7 @@ void llama_free_cstr(char *p) { if (p) std::free(p); }
 // ===================== Model metadata =====================
 
 char *llama_get_model_finetune_type(void) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_model) return nullptr;
     char buf[256];
     int32_t len = llama_model_meta_val_str(gen_model, "general.finetune", buf, sizeof(buf));
@@ -1620,6 +1656,7 @@ char *llama_get_model_finetune_type(void) {
 }
 
 const char *llama_get_model_chat_template(void) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_model) return nullptr;
     return llama_model_chat_template(gen_model, nullptr);
 }
@@ -1629,6 +1666,7 @@ char *llama_apply_chat_template(
         const char **contents,
         int n_messages,
         bool add_assistant_prefix) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_model || n_messages <= 0 || !roles || !contents) return nullptr;
     const char *tmpl = llama_model_chat_template(gen_model, nullptr);
 
@@ -1657,6 +1695,7 @@ char *llama_apply_chat_template(
 // ===================== Concurrent session API =====================
 
 int64_t llama_session_create(void) {
+    LLAMATIK_ENTER_OR(return -1);
     if (!gen_model) return -1;
     llama_context_params cparams = llama_context_default_params();
     cparams.embeddings   = false;
@@ -1681,6 +1720,7 @@ int64_t llama_session_create(void) {
 }
 
 void llama_session_close(int64_t handle) {
+    LLAMATIK_ENTER_OR(return);
     EmbedSessionState *ss = nullptr;
     {
         std::lock_guard<std::mutex> lk(g_sessions_mutex);
@@ -1703,6 +1743,7 @@ void llama_session_stream(int64_t handle,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    LLAMATIK_ENTER_OR(if (on_error) on_error("shutting down", user); return);
     EmbedSessionState *ss = session_get(handle);
     if (!ss || !ss->ctx || !gen_model || !prompt) {
         if (on_error) on_error("session not valid", user);
@@ -1827,6 +1868,7 @@ void llama_session_stream(int64_t handle,
 }
 
 void llama_session_reset(int64_t handle) {
+    LLAMATIK_ENTER_OR(return);
     EmbedSessionState *ss = session_get(handle);
     if (!ss) return;
     std::lock_guard<std::mutex> run_lk(ss->run_mutex);
@@ -1838,6 +1880,23 @@ void llama_session_reset(int64_t handle) {
 void llama_session_cancel(int64_t handle) {
     EmbedSessionState *ss = session_get(handle);
     if (ss) ss->cancel.store(true, std::memory_order_relaxed);
+}
+
+bool llama_begin_shutdown(int timeout_ms) {
+    g_shutting_down.store(true);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    while (true) {
+        // Re-sent on every pass: a generation or session that starts after the previous pass
+        // resets its own cancel flag.
+        llama_generate_cancel();
+        {
+            std::lock_guard<std::mutex> lk(g_sessions_mutex);
+            for (auto &kv : g_sessions) kv.second->cancel.store(true, std::memory_order_relaxed);
+        }
+        if (g_active_calls.load() == 0) return true;
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
 }
 
 } // extern "C"
