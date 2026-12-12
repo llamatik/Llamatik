@@ -60,6 +60,11 @@ set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
 set(LLAMA_CURL OFF CACHE BOOL "" FORCE)
 set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
 
+# SD compiles with GGML_MAX_NAME=160, but ggml here comes from llama.cpp, which
+# keeps the default 64. The mismatched struct ggml_tensor layouts make SD's
+# tensor copies corrupt neighbouring tensors, so build both with the same value.
+add_definitions(-DGGML_MAX_NAME=160)
+
 # Build a portable JNI binary that works on all x86_64 CPUs, not just the build
 # machine's microarchitecture. By default ggml sets GGML_NATIVE=ON, which passes
 # -march=native to the compiler. GitHub Actions ubuntu-latest runners use Intel
