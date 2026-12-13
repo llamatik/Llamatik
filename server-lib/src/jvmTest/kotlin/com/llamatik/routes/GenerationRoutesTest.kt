@@ -1,5 +1,6 @@
 package com.llamatik.routes
 
+import com.llamatik.core.platform.GPU_LAYERS_PLATFORM_DEFAULT
 import com.llamatik.core.platform.GenStream
 import com.llamatik.fakes.FakeLlamaService
 import com.llamatik.llama.LlamaServicePort
@@ -353,6 +354,24 @@ class GenerationRoutesTest {
             setBody("""{"temperature":0.8,"maxTokens":512,"topP":0.9,"topK":40,"repeatPenalty":1.1,"gpuLayers":32}""")
         }
         assertEquals(HttpStatusCode.OK, response.status)
+    }
+
+    @Test
+    fun `update params uses the platform default only when gpuLayers is omitted`() {
+        val sent = mutableListOf<Int>()
+        withTestApp(llama = FakeLlamaService(onUpdateParams = { sent += it })) {
+            for (body in listOf(
+                """{"temperature":0.7,"maxTokens":256,"topP":0.95,"topK":40,"repeatPenalty":1.0}""",
+                """{"temperature":0.7,"maxTokens":256,"topP":0.95,"topK":40,"repeatPenalty":1.0,"gpuLayers":0}""",
+            )) {
+                val response = client.post("/v1/generation/params") {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                }
+                assertEquals(HttpStatusCode.OK, response.status)
+            }
+        }
+        assertEquals(listOf(GPU_LAYERS_PLATFORM_DEFAULT, 0), sent)
     }
 
     @Test

@@ -337,6 +337,7 @@ commonMain.dependencies {
 > The low-level `LlamaBridge` API lives in `com.llamatik:core`. For higher-level chat, agents, and RAG, use `com.llamatik:sdk` (see the Agent Framework section above).
 
 ```kotlin
+import com.llamatik.core.platform.GPU_LAYERS_PLATFORM_DEFAULT
 import com.llamatik.core.platform.LlamaBridge
 
 // Resolve model path (place GGUF in assets / bundle)
@@ -354,7 +355,8 @@ LlamaBridge.updateGenerateParams(
     numThreads     = 4,
     useMmap        = true,
     flashAttention = false,
-    gpuLayers      = 0,
+    batchSize      = 512,
+    gpuLayers      = GPU_LAYERS_PLATFORM_DEFAULT, // all layers on Apple (Metal), CPU elsewhere
 )
 
 // Load model
@@ -464,7 +466,7 @@ expect object LlamaBridge {
         useMmap: Boolean,         // memory-map model weights (requires model reload)
         flashAttention: Boolean,  // enable Flash Attention (requires model reload)
         batchSize: Int,           // token batch size for prompt processing (requires model reload)
-        gpuLayers: Int = 0,       // layers to offload to GPU: 0 = CPU only, -1 = all layers, N = exactly N layers (requires model reload)
+        gpuLayers: Int = GPU_LAYERS_PLATFORM_DEFAULT, // layers to offload to GPU: GPU_LAYERS_PLATFORM_DEFAULT = all on Apple, CPU elsewhere; 0 = CPU only, -1 = all layers, N = exactly N layers (requires model reload)
     )
 
     fun nativeCancelGenerate()                        // cancel ongoing generation
@@ -505,7 +507,7 @@ All sampling and hardware parameters are set via `updateGenerateParams`. Paramet
 | `useMmap` | `true` | Memory-map model weights instead of loading into RAM *(reload required)* |
 | `flashAttention` | `false` | Enable Flash Attention for faster, more memory-efficient attention *(reload required)* |
 | `batchSize` | `512` | Token batch size for prompt processing — larger = faster prefill, more RAM *(reload required)* |
-| `gpuLayers` | `0` | Transformer layers to offload to GPU. `0` = CPU only, `-1` = all layers (Metal / CUDA), `N` = exactly N layers *(reload required, ignored on WASM)* |
+| `gpuLayers` | `GPU_LAYERS_PLATFORM_DEFAULT` | Transformer layers to offload to GPU. `GPU_LAYERS_PLATFORM_DEFAULT` = every layer on Apple (Metal), CPU only elsewhere; `0` = CPU only, `-1` = all layers (Metal / CUDA), `N` = exactly N layers *(reload required, ignored on WASM)* |
 
 ### KV Cache Sessions
 
