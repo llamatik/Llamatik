@@ -1564,6 +1564,8 @@ bool llama_mtp_init(const char *model_path, int draft_len) {
     llama_model_params mparams = llama_model_default_params();
     mparams.load_mode    = g_use_mmap.load(std::memory_order_relaxed) ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
     mparams.n_gpu_layers = g_gpu_layers.load(std::memory_order_relaxed);
+    // llama.cpp skips the NextN (MTP) tensors unless asked; without them the MTP graph aborts.
+    mparams.load_mtp     = true;
     g_mtp_model = llama_model_load_from_file(model_path, mparams);
     if (!g_mtp_model) return false;
 
