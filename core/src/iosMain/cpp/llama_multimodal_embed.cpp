@@ -178,15 +178,66 @@ static void stream_vlm_c(
     if (on_done) on_done(user_data);
 }
 
+static void vlm_free_loaded() {
+    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
+    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
+    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
+}
+
+// Loads the model, its context and the mmproj with gpu_layers on the GPU. 0 keeps everything,
+// the KV cache and the image encoder included, off the GPU. Frees what it loaded on failure.
+static bool vlm_load(const char *model_path, const char *mmproj_path, int gpu_layers) {
+    const bool cpu_only = gpu_layers == 0;
+
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = gpu_layers;
+#if TARGET_OS_SIMULATOR
+    mparams.load_mode    = LLAMA_LOAD_MODE_NONE;
+#endif
+
+    VLMI("vlm_init: loading model %s (gpu_layers=%d)", model_path, gpu_layers);
+    mm_model = llama_model_load_from_file(model_path, mparams);
+    if (!mm_model) {
+        VLME("vlm_init: failed to load model");
+        return false;
+    }
+
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx           = 8192;
+    cparams.embeddings      = false;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    cparams.offload_kqv     = !cpu_only;
+    cparams.op_offload      = !cpu_only;
+
+    mm_ctx = llama_init_from_model(mm_model, cparams);
+    if (!mm_ctx) {
+        VLME("vlm_init: failed to create context");
+        vlm_free_loaded();
+        return false;
+    }
+
+    VLMI("vlm_init: loading mmproj %s", mmproj_path);
+    struct mtmd_context_params mctx_params = mtmd_context_params_default();
+    mctx_params.use_gpu       = !cpu_only;
+    mctx_params.print_timings = false;
+    mctx_params.n_threads     = 4;
+    mctx_params.warmup        = false;
+
+    mm_mtmd = mtmd_init_from_file(mmproj_path, mm_model, mctx_params);
+    if (!mm_mtmd) {
+        VLME("vlm_init: failed to init mtmd context");
+        vlm_free_loaded();
+        return false;
+    }
+    return true;
+}
+
 // ===================== Public C API =====================
 
 extern "C" {
 
 bool vlm_init(const char *model_path, const char *mmproj_path) {
-    // Release previously loaded resources
-    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
-    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
-    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
+    vlm_free_loaded();
 
     if (!model_path || !mmproj_path) {
         VLME("vlm_init: null path");
@@ -198,48 +249,18 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
         mm_backend_inited = true;
     }
 
-    VLMI("vlm_init: loading model %s", model_path);
-    llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = llamatik_gpu_layers_or(mparams.n_gpu_layers);
-
 #if TARGET_OS_SIMULATOR
-    mparams.load_mode    = LLAMA_LOAD_MODE_NONE;
-    mparams.n_gpu_layers = 0;
+    const int gpu_layers = 0;
+#else
+    const int gpu_layers = llamatik_gpu_layers_or(llama_model_default_params().n_gpu_layers);
 #endif
 
-    mm_model = llama_model_load_from_file(model_path, mparams);
-    if (!mm_model) {
-        VLME("vlm_init: failed to load model");
-        return false;
+    bool ok = vlm_load(model_path, mmproj_path, gpu_layers);
+    if (!ok && gpu_layers != 0) {
+        VLMI("vlm_init: GPU load failed, retrying on the CPU");
+        ok = vlm_load(model_path, mmproj_path, 0);
     }
-
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx           = 8192;
-    cparams.embeddings      = false;
-    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
-
-    mm_ctx = llama_init_from_model(mm_model, cparams);
-    if (!mm_ctx) {
-        VLME("vlm_init: failed to create context");
-        llama_model_free(mm_model);
-        mm_model = nullptr;
-        return false;
-    }
-
-    VLMI("vlm_init: loading mmproj %s", mmproj_path);
-    struct mtmd_context_params mctx_params = mtmd_context_params_default();
-    mctx_params.use_gpu       = mparams.n_gpu_layers != 0;
-    mctx_params.print_timings = false;
-    mctx_params.n_threads     = 4;
-    mctx_params.warmup        = false;
-
-    mm_mtmd = mtmd_init_from_file(mmproj_path, mm_model, mctx_params);
-    if (!mm_mtmd) {
-        VLME("vlm_init: failed to init mtmd context");
-        llama_free(mm_ctx);   mm_ctx   = nullptr;
-        llama_model_free(mm_model); mm_model = nullptr;
-        return false;
-    }
+    if (!ok) return false;
 
     VLMI("vlm_init: ready. n_ctx=%d", (int)llama_n_ctx(mm_ctx));
     return true;
@@ -290,9 +311,7 @@ void vlm_cancel(void) {
 }
 
 void vlm_release(void) {
-    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
-    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
-    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
+    vlm_free_loaded();
     if (mm_backend_inited) {
         llama_backend_free();
         mm_backend_inited = false;
