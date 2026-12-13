@@ -6,7 +6,7 @@ package com.llamatik.core.platform
 actual object LlamaBridge {
 
     init {
-        val loaded = DesktopNativeLoader.loadJni(loadCompanions = true)
+        val loaded = DesktopNativeLoader.loadJni()
         println("🖥️ [JVM LlamaBridge] Loaded native library '$loaded'")
     }
 
