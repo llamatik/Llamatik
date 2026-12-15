@@ -64,11 +64,11 @@ actual object LlamaBridge {
         }
 
         wasmScope.launch {
-            runGenerateStreamWorker(
+            workerRequest(
                 idbKey = idbKey,
                 fsPath = fsPath,
+                type = "generate_continue",
                 prompt = prompt,
-                continueMode = true,
                 onDelta = { callback.onDelta(it) },
                 onDone = {
                     hasSession.store(true)
@@ -128,11 +128,11 @@ actual object LlamaBridge {
         // because applyChatTemplate returns null. generate_continue would corrupt the
         // KV cache by appending a full prompt on top of a prior turn's context.
         wasmScope.launch {
-            runGenerateStreamWorker(
+            workerRequest(
                 idbKey = idbKey,
                 fsPath = fsPath,
+                type = "generate",
                 prompt = prompt,
-                continueMode = false,
                 onDelta = { callback.onDelta(it) },
                 onDone = {
                     hasSession.store(true)
@@ -204,11 +204,11 @@ actual object LlamaBridge {
         }
 
         wasmScope.launch {
-            runGenerateStreamWorker(
+            workerRequest(
                 idbKey = idbKey,
                 fsPath = fsPath,
+                type = "generate",
                 prompt = buildChatPrompt(system, context, user),
-                continueMode = false,
                 onDelta = onDelta,
                 onDone = {
                     hasSession.store(true)
@@ -224,7 +224,32 @@ actual object LlamaBridge {
 
     actual fun applyChatTemplate(messages: List<Pair<String, String>>, addAssistantPrefix: Boolean): String? = null
 
-    actual fun createSession(name: String): LlamaSession? = null // WASM uses a single worker; concurrent sessions not supported
+    internal fun modelKeys(): Pair<String, String>? {
+        val idbKey = lastIdbKey ?: return null
+        val fsPath = lastFsPath ?: return null
+        return idbKey to fsPath
+    }
+
+    /**
+     * Creates an isolated session (own KV cache) inside the worker. The worker is single-threaded,
+     * so sessions never generate at the same instant; their requests are queued in order.
+     * Creation is asynchronous: a failure (e.g. out of memory) is reported by the first [LlamaSession.stream].
+     */
+    actual fun createSession(name: String): LlamaSession? {
+        if (!modelReady.load()) return null
+        val (idbKey, fsPath) = modelKeys() ?: return null
+        val id = nextSessionId++
+        val session = LlamaSession(id.toLong(), name)
+        workerRequest(
+            idbKey = idbKey,
+            fsPath = fsPath,
+            type = "session_create",
+            sessionId = id,
+            onInfo = { session.onInfo(it) },
+            onErr = { session.onCreateFailed(it) }
+        )
+        return session
+    }
 
     actual fun shutdown() {
         hasSession.store(false)
@@ -258,7 +283,7 @@ actual object LlamaBridge {
 
 @JsFun(
     """
-    (idbKey, fsPath, prompt, continueMode, onDelta, onDone, onErr) => {
+    (idbKey, fsPath, type, sessionId, prompt, keep, count, onDelta, onDone, onErr, onInfo) => {
       const RAW_WORKER_URL = "/kotlin/llamatik_wasm/llamatik_worker.mjs";
       const WORKER_URL = new URL(RAW_WORKER_URL, self.location.href).toString();
 
@@ -342,6 +367,7 @@ actual object LlamaBridge {
             if (!cb) return;
 
             if (m.type === "delta") cb.onDelta(String(m.delta || ""));
+            else if (m.type === "session_info") cb.onInfo((m.ok ? "1" : "0") + ":" + m.tokenCount + ":" + (m.canShift ? "1" : "0"));
             else if (m.type === "error") cb.onErr(String(m.error || "error"));
             else if (m.type === "done") {
               cb.onDone();
@@ -375,14 +401,17 @@ actual object LlamaBridge {
         const requestId = globalThis.__llamatikGenReqId++;
         const initKey = idbKey + "|" + fsPath;
 
-        globalThis.__llamatikGenCallbacks.set(requestId, { onDelta, onDone, onErr });
+        globalThis.__llamatikGenCallbacks.set(requestId, { onDelta, onDone, onErr, onInfo });
 
         const payload = {
-          type: continueMode ? "generate_continue" : "generate",
+          type,
           requestId,
           idbKey,
           fsPath,
-          prompt
+          prompt,
+          sessionId,
+          keep,
+          count
         };
 
         const needsInit =
@@ -408,11 +437,15 @@ actual object LlamaBridge {
 private external fun runGenerateStreamWorker(
     idbKey: String,
     fsPath: String,
+    type: String,
+    sessionId: Int,
     prompt: String,
-    continueMode: Boolean,
+    keep: Int,
+    count: Int,
     onDelta: (String) -> Unit,
     onDone: () -> Unit,
-    onErr: (String) -> Unit
+    onErr: (String) -> Unit,
+    onInfo: (String) -> Unit
 )
 
 @JsFun(
@@ -478,3 +511,22 @@ private external fun runSessionResetWorker(
     onDone: () -> Unit,
     onErr: (String) -> Unit
 )
+
+/** Posts a request to the shared llama worker, (re)initializing the model first if needed. */
+internal fun workerRequest(
+    idbKey: String,
+    fsPath: String,
+    type: String,
+    sessionId: Int = 0,
+    prompt: String = "",
+    keep: Int = 0,
+    count: Int = 0,
+    onDelta: (String) -> Unit = {},
+    onDone: () -> Unit = {},
+    onErr: (String) -> Unit = {},
+    onInfo: (String) -> Unit = {}
+) = runGenerateStreamWorker(
+    idbKey, fsPath, type, sessionId, prompt, keep, count, onDelta, onDone, onErr, onInfo
+)
+
+private var nextSessionId = 1

@@ -11,7 +11,10 @@ expect class LlamaSession {
     /** Human-readable name assigned at creation time. */
     val name: String
 
-    /** Stream tokens for [prompt] into [callback]. Blocking — call from a background thread. */
+    /**
+     * Stream tokens for [prompt] into [callback]. Blocking — call from a background thread.
+     * On WASM it returns immediately and the worker runs requests one at a time.
+     */
     fun stream(prompt: String, callback: GenStream)
 
     /**
@@ -37,7 +40,8 @@ expect class LlamaSession {
      * Align the cut to message boundaries, otherwise the model sees a truncated turn. Returns
      * `false` (session unchanged) if the range is invalid (`keep < 0`, `count <= 0`, or
      * `keep + count > tokenCount`) or the model's KV cache cannot be shifted. In that case fall back
-     * to [reset]. Always `false` on WASM. Do not call while [stream] is running.
+     * to [reset]. On WASM the result reflects the last state reported by the worker. Do not call while
+     * [stream] is running.
      */
     fun discard(keep: Int, count: Int): Boolean
 

@@ -5,6 +5,7 @@
 #include <vector>
 #include <limits>
 #include <algorithm>
+#include <unordered_map>
 
 #include "llama.h"
 
@@ -32,7 +33,24 @@ static void free_if(void * p) {
     if (p) std::free(p);
 }
 
+// Independent conversations that share g_model but own a llama_context (KV cache) each.
+// The ids are chosen by the caller (the JS worker) so Kotlin can hand out handles synchronously.
+struct WasmSession {
+    llama_context * ctx = nullptr;
+    int32_t cur_pos = 0;
+    bool has_prompt = false;
+};
+static std::unordered_map<int, WasmSession> g_sessions;
+
+static void free_all_sessions() {
+    for (auto & kv : g_sessions) {
+        if (kv.second.ctx) llama_free(kv.second.ctx);
+    }
+    g_sessions.clear();
+}
+
 static void destroy_runtime() {
+    free_all_sessions();
     if (g_ctx) {
         llama_free(g_ctx);
         g_ctx = nullptr;
@@ -156,15 +174,15 @@ static void append_token_piece(std::string & out, const llama_vocab * vocab, lla
     }
 }
 
-static bool feed_tokens(const std::vector<llama_token> & tokens) {
-    if (!g_ctx || !g_vocab) return false;
+static bool feed_tokens_ctx(llama_context * ctx, int32_t & cur_pos, const std::vector<llama_token> & tokens) {
+    if (!ctx) return false;
     if (tokens.empty()) return true;
 
-    const int32_t n_ctx   = llama_n_ctx(g_ctx);
-    const int32_t n_batch = (int32_t) llama_n_batch(g_ctx);
+    const int32_t n_ctx   = llama_n_ctx(ctx);
+    const int32_t n_batch = (int32_t) llama_n_batch(ctx);
     const int32_t total   = (int32_t) tokens.size();
 
-    if (g_cur_pos + total >= n_ctx - 1) {
+    if (cur_pos + total >= n_ctx - 1) {
         return false;
     }
 
@@ -175,20 +193,25 @@ static bool feed_tokens(const std::vector<llama_token> & tokens) {
         const int32_t end   = std::min(start + n_batch, total);
         const int32_t chunk = end - start;
 
-        batch_set_tokens(batch, tokens.data() + start, chunk, g_cur_pos);
+        batch_set_tokens(batch, tokens.data() + start, chunk, cur_pos);
         // Only request logits on the very last token of the entire sequence
         batch.logits[batch.n_tokens - 1] = (end == total);
 
-        const int rc = llama_decode(g_ctx, batch);
+        const int rc = llama_decode(ctx, batch);
         if (rc != 0) {
             llama_batch_free(batch);
             return false;
         }
-        g_cur_pos += chunk;
+        cur_pos += chunk;
     }
 
     llama_batch_free(batch);
     return true;
+}
+
+static bool feed_tokens(const std::vector<llama_token> & tokens) {
+    if (!g_ctx || !g_vocab) return false;
+    return feed_tokens_ctx(g_ctx, g_cur_pos, tokens);
 }
 
 static char * make_c_string(const std::string & s) {
@@ -516,6 +539,157 @@ void llamatik_llama_generate_continue_stream(const char * prompt) {
 
     llama_batch_free(batch);
     g_session_has_prompt = true;
+    js_emit_done();
+#endif
+}
+
+// -----------------------------------------------------------------------
+// Multi-session API (LlamaSession on WASM)
+//
+// The WASM runtime is single-threaded, so sessions are isolated (own KV cache) but their
+// requests are serialized by the worker; they never run at the same instant.
+// -----------------------------------------------------------------------
+
+EMSCRIPTEN_KEEPALIVE
+int llamatik_session_create(int id) {
+    if (!g_model || id <= 0 || g_sessions.count(id)) return 0;
+
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx           = 4096;
+    cparams.n_batch         = 256;
+    cparams.n_ubatch        = 64;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+
+    llama_context * ctx = llama_init_from_model(g_model, cparams);
+    if (!ctx) return 0;
+
+    WasmSession ss;
+    ss.ctx = ctx;
+    g_sessions[id] = ss;
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void llamatik_session_close(int id) {
+    auto it = g_sessions.find(id);
+    if (it == g_sessions.end()) return;
+    if (it->second.ctx) llama_free(it->second.ctx);
+    g_sessions.erase(it);
+}
+
+EMSCRIPTEN_KEEPALIVE
+void llamatik_session_reset(int id) {
+    auto it = g_sessions.find(id);
+    if (it == g_sessions.end()) return;
+    llama_memory_clear(llama_get_memory(it->second.ctx), false);
+    it->second.cur_pos = 0;
+    it->second.has_prompt = false;
+}
+
+// Returns the number of tokens in the session's KV cache, or -1 for an unknown session.
+EMSCRIPTEN_KEEPALIVE
+int llamatik_session_token_count(int id) {
+    auto it = g_sessions.find(id);
+    return it == g_sessions.end() ? -1 : (int) it->second.cur_pos;
+}
+
+// 1 if the session's KV cache supports shifting (needed by discard), else 0.
+EMSCRIPTEN_KEEPALIVE
+int llamatik_session_can_shift(int id) {
+    auto it = g_sessions.find(id);
+    if (it == g_sessions.end()) return 0;
+    return llama_memory_can_shift(llama_get_memory(it->second.ctx)) ? 1 : 0;
+}
+
+// Removes tokens [keep, keep + count) and shifts the rest down. Returns 1 on success, else 0
+// (session unchanged).
+EMSCRIPTEN_KEEPALIVE
+int llamatik_session_discard(int id, int keep, int count) {
+    auto it = g_sessions.find(id);
+    if (it == g_sessions.end()) return 0;
+    WasmSession & ss = it->second;
+
+    if (keep < 0 || count <= 0) return 0;
+    if ((long long) keep + count > ss.cur_pos) return 0;
+
+    llama_memory_t mem = llama_get_memory(ss.ctx);
+    if (!llama_memory_can_shift(mem)) return 0;
+
+    const int from = keep + count;
+    if (!llama_memory_seq_rm(mem, 0, keep, from)) return 0;
+    llama_memory_seq_add(mem, 0, from, -1, -count);
+    ss.cur_pos -= count;
+    return 1;
+}
+
+// Appends [prompt] to the session's KV cache and streams the reply through the JS callbacks.
+// The first call on a fresh session adds BOS; later calls only append.
+EMSCRIPTEN_KEEPALIVE
+void llamatik_session_stream(int id, const char * prompt) {
+#if !defined(__EMSCRIPTEN__)
+    (void) id; (void) prompt;
+    return;
+#else
+    auto it = g_sessions.find(id);
+    if (it == g_sessions.end() || !g_model || !g_vocab) {
+        js_emit_error_utf8("session not valid");
+        js_emit_done();
+        return;
+    }
+    WasmSession & ss = it->second;
+
+    std::vector<llama_token> tokens;
+    const int32_t n = tokenize_dynamic(g_vocab, prompt ? prompt : "", tokens, !ss.has_prompt, true);
+    if (n <= 0) {
+        js_emit_error_utf8("tokenization failed");
+        js_emit_done();
+        return;
+    }
+
+    const int32_t n_ctx = llama_n_ctx(ss.ctx);
+    const int32_t safety = 16;
+    if (ss.cur_pos + n >= n_ctx - safety) {
+        llama_memory_clear(llama_get_memory(ss.ctx), false);
+        ss.cur_pos = 0;
+        ss.has_prompt = false;
+        js_emit_error_utf8("context full, session reset");
+        js_emit_done();
+        return;
+    }
+
+    if (!feed_tokens_ctx(ss.ctx, ss.cur_pos, tokens)) {
+        js_emit_error_utf8("llama_decode failed on prompt");
+        js_emit_done();
+        return;
+    }
+    ss.has_prompt = true;
+
+    const int32_t n_vocab = llama_vocab_n_tokens(g_vocab);
+    const int max_new_tokens = 256;
+    llama_batch batch = llama_batch_init(1, 0, 1);
+
+    for (int i = 0; i < max_new_tokens; i++) {
+        const llama_token tok = sample_greedy(ss.ctx, n_vocab);
+        if (llama_vocab_is_eog(g_vocab, tok)) break;
+        if (ss.cur_pos >= n_ctx - 1) break;
+
+        char buf[8 * 1024];
+        const int32_t n_piece = llama_token_to_piece(g_vocab, tok, buf, (int32_t) sizeof(buf), 0, true);
+        if (n_piece > 0) {
+            if (n_piece < (int32_t) sizeof(buf)) buf[n_piece] = '\0';
+            else buf[sizeof(buf) - 1] = '\0';
+            js_emit_token_utf8(buf);
+        }
+
+        batch_set_one(batch, tok, ss.cur_pos);
+        if (llama_decode(ss.ctx, batch) != 0) {
+            js_emit_error_utf8("Decode failed during generation");
+            break;
+        }
+        ss.cur_pos++;
+    }
+
+    llama_batch_free(batch);
     js_emit_done();
 #endif
 }

@@ -94,7 +94,12 @@ async function loadModule() {
     }
   };
 
+  // Session requests terminate themselves (so they can attach session_info first); while
+  // __llamatik_hold_done is set the native "done" signal is swallowed.
+  Module.__llamatik_hold_done = false;
+
   Module.__llamatik_stream_done = () => {
+    if (Module.__llamatik_hold_done) return;
     if (currentRequestId != null) {
       post({ type: "done", requestId: currentRequestId });
     }
@@ -227,6 +232,63 @@ async function ensureVlmModel(idbKey, fsPath, mmprojIdbKey, mmprojFsPath) {
   }
 }
 
+// ---- LlamaSession (isolated KV cache per session; requests are serialized by this worker) ----
+
+function sessionInfo(m, ok) {
+  const id = m.sessionId;
+  const tokenCount = Module.ccall("llamatik_session_token_count", "number", ["number"], [id]);
+  const canShift = Module.ccall("llamatik_session_can_shift", "number", ["number"], [id]) === 1;
+  post({ type: "session_info", requestId: m.requestId, sessionId: id, ok, tokenCount, canShift });
+}
+
+function handleSessionMessage(m) {
+  const id = m.sessionId;
+  const rid = m.requestId;
+  const call = (name, sig, args) => Module.ccall(name, "number", sig, args);
+
+  switch (m.type) {
+    case "session_create": {
+      const ok = call("llamatik_session_create", ["number"], [id]) === 1;
+      if (!ok) post({ type: "error", requestId: rid, error: "could not create session (out of memory?)" });
+      else sessionInfo(m, true);
+      post({ type: "done", requestId: rid });
+      return;
+    }
+    case "session_close": {
+      Module.ccall("llamatik_session_close", null, ["number"], [id]);
+      post({ type: "done", requestId: rid });
+      return;
+    }
+    case "session_reset": {
+      Module.ccall("llamatik_session_reset", null, ["number"], [id]);
+      sessionInfo(m, true);
+      post({ type: "done", requestId: rid });
+      return;
+    }
+    case "session_discard": {
+      const ok = call("llamatik_session_discard", ["number", "number", "number"], [id, m.keep | 0, m.count | 0]) === 1;
+      sessionInfo(m, ok);
+      post({ type: "done", requestId: rid });
+      return;
+    }
+    case "session_stream": {
+      currentRequestId = rid;
+      Module.__llamatik_hold_done = true;
+      try {
+        Module.ccall("llamatik_session_stream", null, ["number", "string"], [id, m.prompt]);
+      } finally {
+        Module.__llamatik_hold_done = false;
+        currentRequestId = null;
+      }
+      sessionInfo(m, true);
+      post({ type: "done", requestId: rid });
+      return;
+    }
+    default:
+      post({ type: "worker-error", message: "Unknown session message type: " + m.type });
+  }
+}
+
 self.onmessage = async (ev) => {
   const m = ev.data || {};
 
@@ -332,6 +394,11 @@ self.onmessage = async (ev) => {
 
       Module.ccall("llamatik_llama_session_reset", null, [], []);
       post({ type: "done", requestId: m.requestId });
+      return;
+    }
+
+    if (typeof m.type === "string" && m.type.startsWith("session_")) {
+      handleSessionMessage(m);
       return;
     }
 
