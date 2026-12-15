@@ -20,6 +20,27 @@ expect class LlamaSession {
      */
     fun reset()
 
+    /**
+     * Number of tokens currently held in this session's KV cache (prompt + generated), or -1 if
+     * the session is invalid. Use it to decide when to [discard]. Blocks while [stream] is running.
+     */
+    val tokenCount: Int
+
+    /**
+     * Evict [count] tokens starting at position [keep] and shift the remaining tokens down, so the
+     * session keeps its KV cache instead of re-prefilling after a [reset].
+     *
+     * Tokens `[0, keep)` (typically the system prompt) are preserved. Tokens
+     * `[keep, keep + count)` are removed. Everything after is shifted back by [count] positions and
+     * later [stream] calls append after it.
+     *
+     * Align the cut to message boundaries, otherwise the model sees a truncated turn. Returns
+     * `false` (session unchanged) if the range is invalid (`keep < 0`, `count <= 0`, or
+     * `keep + count > tokenCount`) or the model's KV cache cannot be shifted. In that case fall back
+     * to [reset]. Always `false` on WASM. Do not call while [stream] is running.
+     */
+    fun discard(keep: Int, count: Int): Boolean
+
     /** Cancel an in-progress [stream] call for this session. */
     fun cancel()
 

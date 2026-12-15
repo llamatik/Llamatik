@@ -94,6 +94,8 @@ void    llama_session_stream(int64_t handle, const char *prompt,
                               llm_on_delta on_delta, llm_on_done on_done,
                               llm_on_error on_error, void *user);
 void    llama_session_reset(int64_t handle);
+bool    llama_session_discard(int64_t handle, int keep, int count);
+int     llama_session_n_past(int64_t handle);
 void    llama_session_cancel(int64_t handle);
 
 #ifdef __cplusplus

@@ -1835,6 +1835,41 @@ void llama_session_reset(int64_t handle) {
     ss->n_past = 0;
 }
 
+bool llama_session_discard(int64_t handle, int keep, int count) {
+    EmbedSessionState *ss = session_get(handle);
+    if (!ss || !ss->ctx) return false;
+    std::lock_guard<std::mutex> run_lk(ss->run_mutex);
+
+    if (keep < 0 || count <= 0) return false;
+    const int n_past = ss->n_past;
+    if ((long long)keep + count > n_past) return false;
+
+    llama_memory_t mem = llama_get_memory(ss->ctx);
+    if (!llama_memory_can_shift(mem)) {
+        LOGE("llama_session_discard: this model's KV cache cannot be shifted");
+        return false;
+    }
+
+    const int from = keep + count;
+    if (!llama_memory_seq_rm(mem, 0, keep, from)) return false;
+    llama_memory_seq_add(mem, 0, from, -1, -count);
+
+    if ((size_t)from <= ss->session_tokens.size()) {
+        ss->session_tokens.erase(ss->session_tokens.begin() + keep, ss->session_tokens.begin() + from);
+    } else if ((size_t)keep < ss->session_tokens.size()) {
+        ss->session_tokens.resize(keep);
+    }
+    ss->n_past = n_past - count;
+    return true;
+}
+
+int llama_session_n_past(int64_t handle) {
+    EmbedSessionState *ss = session_get(handle);
+    if (!ss) return -1;
+    std::lock_guard<std::mutex> run_lk(ss->run_mutex);
+    return ss->n_past;
+}
+
 void llama_session_cancel(int64_t handle) {
     EmbedSessionState *ss = session_get(handle);
     if (ss) ss->cancel.store(true, std::memory_order_relaxed);

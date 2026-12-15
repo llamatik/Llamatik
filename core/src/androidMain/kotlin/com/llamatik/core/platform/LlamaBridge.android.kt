@@ -175,6 +175,8 @@ actual object LlamaBridge {
     private external fun nativeSessionStream(handle: Long, prompt: String, callback: GenStream)
     private external fun nativeSessionClearKv(handle: Long)
     private external fun nativeSessionCancel(handle: Long)
+    private external fun nativeSessionDiscard(handle: Long, keep: Int, count: Int): Boolean
+    private external fun nativeSessionTokenCount(handle: Long): Int
 
     // Non-external wrappers so LlamaSession (same module) can call these via internal visibility
     // without triggering JNI name mangling.
@@ -182,6 +184,9 @@ actual object LlamaBridge {
         nativeSessionStream(handle, prompt, callback)
     internal fun sessionResetBridge(handle: Long) = nativeSessionClearKv(handle)
     internal fun sessionCancelBridge(handle: Long) = nativeSessionCancel(handle)
+    internal fun sessionDiscardBridge(handle: Long, keep: Int, count: Int) =
+        nativeSessionDiscard(handle, keep, count)
+    internal fun sessionTokenCountBridge(handle: Long) = nativeSessionTokenCount(handle)
     internal fun sessionCloseBridge(handle: Long) = nativeCloseSession(handle)
 
     actual fun createSession(name: String): LlamaSession? {

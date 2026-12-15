@@ -476,6 +476,20 @@ Java_com_llamatik_core_platform_LlamaBridge_nativeSessionClearKv(
 }
 
 extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeSessionDiscard(
+        JNIEnv * /*env*/, jobject, jlong handle, jint keep, jint count) {
+    return llama_session_discard((int64_t)handle, (int)keep, (int)count) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeSessionTokenCount(
+        JNIEnv * /*env*/, jobject, jlong handle) {
+    return (jint)llama_session_n_past((int64_t)handle);
+}
+
+extern "C"
 JNIEXPORT void JNICALL
 Java_com_llamatik_core_platform_LlamaBridge_nativeSessionCancel(
         JNIEnv * /*env*/, jobject, jlong handle) {

@@ -6,6 +6,8 @@ actual class LlamaSession(private val handle: Long, actual val name: String) {
         callback.onError("WASM: concurrent sessions not supported; use LlamaBridge.generateStream()")
     }
     actual fun reset() {}
+    actual fun discard(keep: Int, count: Int): Boolean = false
+    actual val tokenCount: Int get() = -1
     actual fun cancel() {}
     actual fun close() {}
 }
