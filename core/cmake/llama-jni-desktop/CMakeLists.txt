@@ -90,6 +90,12 @@ if(WIN32)
     add_compile_definitions(_USE_MATH_DEFINES)
 endif()
 
+# stable-diffusion.cpp compiles itself with GGML_MAX_NAME=160 (see its CMakeLists) but links
+# against llama.cpp's ggml here. Every translation unit that touches struct ggml_tensor (ggml,
+# llama, mtmd, whisper, SD, our JNI) must agree on its size, otherwise SD's tensor copies overrun
+# ggml contexts and corrupt neighbouring tensors (GGML_ASSERT/abort crashes in image generation).
+# Set directory-wide, before any subproject is added, so object libraries get it too.
+add_compile_definitions(GGML_MAX_NAME=160)
 add_subdirectory("${LLAMA_CPP_DIR}" "${CMAKE_BINARY_DIR}/llama-wrapper-build")
 
 if(WIN32 AND TARGET ggml-base)
