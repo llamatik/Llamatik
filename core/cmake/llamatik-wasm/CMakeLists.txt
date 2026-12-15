@@ -33,9 +33,14 @@ if(EMSCRIPTEN)
   target_compile_options(llama PRIVATE -include "${CMAKE_CURRENT_LIST_DIR}/compat/int64_c_fix.h")
 endif()
 
+# Optional native components. Both default to ON; turn them off to build a smaller library
+# (set from Gradle with -Pllamatik.whisper=false / -Pllamatik.stableDiffusion=false).
+option(LLAMATIK_WHISPER "Build whisper.cpp speech-to-text support" ON)
+option(LLAMATIK_STABLE_DIFFUSION "Build stable-diffusion.cpp image/video generation support" ON)
+
 # ---- whisper.cpp optional ----
 set(HAVE_WHISPER OFF)
-if(EXISTS "${WHISPER_CPP_DIR}/CMakeLists.txt")
+if(LLAMATIK_WHISPER AND EXISTS "${WHISPER_CPP_DIR}/CMakeLists.txt")
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -48,7 +53,7 @@ endif()
 
 # ---- stable-diffusion.cpp optional ----
 set(HAVE_SD OFF)
-if(EXISTS "${SD_CPP_DIR}/CMakeLists.txt")
+if(LLAMATIK_STABLE_DIFFUSION AND EXISTS "${SD_CPP_DIR}/CMakeLists.txt")
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   set(SD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
