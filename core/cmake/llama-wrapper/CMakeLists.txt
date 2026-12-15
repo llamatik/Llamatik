@@ -123,19 +123,32 @@ else()
     )
 endif()
 
+# ---- Optional native components ---------------------------------------------
+# Both default to ON; turn them off to build a smaller library (set from Gradle with
+# -Pllamatik.whisper=false / -Pllamatik.stableDiffusion=false). When off, small stub
+# implementations of the C API are compiled instead so the Kotlin cinterops still link.
+option(LLAMATIK_WHISPER "Build whisper.cpp speech-to-text support" ON)
+option(LLAMATIK_STABLE_DIFFUSION "Build stable-diffusion.cpp image/video generation support" ON)
+
 # ---- whisper.cpp ------------------------------------------------------------
 set(WHISPER_CPP_DIR "${CMAKE_SOURCE_DIR}/../../../whisper.cpp")
 
-set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+if(LLAMATIK_WHISPER)
+    set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 
-add_subdirectory("${WHISPER_CPP_DIR}" "${CMAKE_BINARY_DIR}/whisper")
+    add_subdirectory("${WHISPER_CPP_DIR}" "${CMAKE_BINARY_DIR}/whisper")
+else()
+    message(STATUS "whisper.cpp disabled (LLAMATIK_WHISPER=OFF); using stub whisper_stt")
+endif()
 
 # ---- stable-diffusion.cpp ---------------------------------------------------
 set(STABLE_DIFFUSION_CPP_DIR "${CMAKE_SOURCE_DIR}/../../../stable-diffusion.cpp")
 set(HAVE_SD OFF)
-if(EXISTS "${STABLE_DIFFUSION_CPP_DIR}/CMakeLists.txt")
+if(NOT LLAMATIK_STABLE_DIFFUSION)
+    message(STATUS "stable-diffusion.cpp disabled (LLAMATIK_STABLE_DIFFUSION=OFF); using stub sd bridge")
+elseif(EXISTS "${STABLE_DIFFUSION_CPP_DIR}/CMakeLists.txt")
     set(SD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
     set(SD_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -382,10 +395,21 @@ target_include_directories(mtmd_ios_obj PRIVATE
 target_compile_options(mtmd_ios_obj PRIVATE -Wno-cast-qual)
 target_compile_features(mtmd_ios_obj PRIVATE cxx_std_17)
 
+if(LLAMATIK_WHISPER)
+    set(LLAMATIK_WHISPER_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../src/iosMain/cpp/whisper_stt.cpp")
+else()
+    set(LLAMATIK_WHISPER_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../src/iosMain/cpp/whisper_stt_stub.cpp")
+endif()
+if(LLAMATIK_STABLE_DIFFUSION)
+    set(LLAMATIK_SD_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../src/iosMain/cpp/stable_diffusion_embed.cpp")
+else()
+    set(LLAMATIK_SD_SRC "${CMAKE_CURRENT_SOURCE_DIR}/../../src/iosMain/cpp/stable_diffusion_stub.cpp")
+endif()
+
 add_library(llama_static_wrapper STATIC
         ${CMAKE_CURRENT_SOURCE_DIR}/../../src/commonMain/cpp/llama_embed.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../src/iosMain/cpp/whisper_stt.cpp
-        ${CMAKE_CURRENT_SOURCE_DIR}/../../src/iosMain/cpp/stable_diffusion_embed.cpp
+        ${LLAMATIK_WHISPER_SRC}
+        ${LLAMATIK_SD_SRC}
         ${CMAKE_CURRENT_SOURCE_DIR}/../../src/iosMain/cpp/llama_multimodal_embed.cpp
         $<TARGET_OBJECTS:mtmd_ios_obj>
 )
@@ -421,10 +445,12 @@ target_link_libraries(llama_static_wrapper
         PRIVATE
         llama
         vendor-hash
-        whisper
-        stable-diffusion
         Threads::Threads
 )
+
+if(LLAMATIK_WHISPER)
+    target_link_libraries(llama_static_wrapper PRIVATE whisper)
+endif()
 
 # Link stable diffusion target if it exists in that CMake project.
 # The exact target name can differ across forks; most commonly it's "stable-diffusion".
