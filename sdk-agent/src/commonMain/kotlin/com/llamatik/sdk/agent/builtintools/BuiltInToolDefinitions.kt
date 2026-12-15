@@ -204,9 +204,9 @@ class SearchContactsTool(
 ) : DelegatingToolDefinition(actionExecutor, supportedCheck) {
     override val id = "contacts.search"
     override val displayName = "Search Contacts"
-    override val description = "Asks the user to pick a contact and returns that contact's name and number."
+    override val description = "Finds a contact and returns their name and number. On Android the user picks the contact in the system picker."
     override val schema = ToolSchema(listOf(
-        ToolParameter("query", "string", "Name of the contact the user should pick (shown as context)", required = false),
+        ToolParameter("query", "string", "Name of the contact to look for", required = false),
         ToolParameter("limit", "string", "Max results (ignored on Android, which returns the single picked contact)", required = false, defaultValue = "5"),
     ))
     override val metadata = ToolMetadata(
