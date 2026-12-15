@@ -39,6 +39,7 @@ import com.llamatik.app.feature.sharing.viewmodel.ShareDeviceState
 import com.llamatik.app.feature.sharing.viewmodel.ShareDeviceViewModel
 import com.llamatik.app.localization.Localization
 import com.llamatik.app.localization.getCurrentLocalization
+import com.llamatik.app.permissions.rememberLocalNetworkPermissionRequester
 import com.llamatik.app.ui.icon.LlamatikIcons
 import com.llamatik.app.ui.theme.LlamatikTheme
 import com.llamatik.app.ui.theme.Typography
@@ -133,6 +134,7 @@ class ShareDeviceScreen : Screen {
 
 @Composable
 private fun SwitchCard(state: ShareDeviceState, loc: Localization, viewModel: ShareDeviceViewModel) {
+    val localNetworkPermission = rememberLocalNetworkPermissionRequester()
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
@@ -141,7 +143,13 @@ private fun SwitchCard(state: ShareDeviceState, loc: Localization, viewModel: Sh
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(loc.shareDeviceSwitch, style = Typography.get().titleMedium)
-                Switch(checked = state.isOn, onCheckedChange = viewModel::setSharing)
+                Switch(
+                    checked = state.isOn,
+                    onCheckedChange = { on ->
+                        if (on) localNetworkPermission.requestAndRun(onGranted = { viewModel.setSharing(true) })
+                        else viewModel.setSharing(false)
+                    },
+                )
             }
             OutlinedTextField(
                 value = state.portText,

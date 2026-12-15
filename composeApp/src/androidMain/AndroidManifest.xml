@@ -3,6 +3,8 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Android 17+ (API 37): required for mDNS discovery / LAN sharing. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
@@ -19,7 +21,6 @@
     <!-- Agent: alarms / reminders -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <!-- Agent: contacts lookup -->
-    <uses-permission android:name="android.permission.READ_CONTACTS" />
 
     <application
         android:name=".LlamatikApplication"
