@@ -2,6 +2,7 @@ package com.llamatik.sdk.chat
 
 import com.llamatik.core.platform.GenStream
 import com.llamatik.core.platform.LlamaSession
+import kotlin.concurrent.Volatile
 
 /** A [KvCache] that can also stream, which is what [ManagedChatSession] needs from a [LlamaSession]. */
 interface SessionPort : KvCache {
