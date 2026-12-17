@@ -65,6 +65,7 @@ A complete Kotlin DSL for building agentic AI applications:
 
 - **`Agent { }` DSL** — declarative agent creation with name, system prompt, temperature, memory, and tools
 - **Memory** — `ConversationMemory`, `SlidingWindowMemory(windowSize)`, `PersistentMemory`, `SummaryMemory`
+- **KV cache reuse** — `reuseKvCache()` keeps the cache between rounds and turns and evicts the oldest turns when the context fills up (opt in; `Assistant` has it on by default)
 - **Tool Support** — built-in tools (Calculator, DateTime, UUID, Random) + custom tool registration
 - **Streaming** — `agent.stream()` returns a `Flow<AgentStreamChunk>` for token-by-token output
 - **Workflows** — sequential `Step` execution with `WorkflowContext`, approval gates, and `continueOnError()`
@@ -161,6 +162,7 @@ Designed for **privacy-first**, **offline-capable**, and **cross-platform** AI a
 - ✅ Configurable context length, threads, mmap, Flash Attention, batch size
 - ✅ KV cache session save / load / continue
 - ✅ **Concurrent sessions** — multiple independent inference contexts via `LlamaSession`
+- ✅ **Context window management** — `LlamaSession.discard` plus `SessionContextWindow` and `ManagedChatSession` evict old turns instead of re-reading the whole history
 - ✅ Model metadata introspection (`getModelFinetuneType` — base vs instruction-tuned)
 - ✅ Chat template introspection & rendering (`getModelChatTemplate` / `applyChatTemplate`)
 - ✅ Fine-grained sampling controls (temperature, top-k, top-p, repeat penalty, max tokens)
@@ -483,7 +485,10 @@ interface GenStream {
 // Concurrent session handle — created via LlamaBridge.createSession()
 expect class LlamaSession {
     val name: String                                  // human-readable label assigned at creation
+    val tokenCount: Int                               // tokens in this session's KV cache, -1 if invalid
     fun stream(prompt: String, callback: GenStream)  // run inference in this session's context
+    fun reset()                                      // clear the KV cache
+    fun discard(keep: Int, count: Int): Boolean      // evict [keep, keep+count) and shift the rest down
     fun cancel()                                     // cancel the in-progress stream
     fun close()                                      // release native KV cache resources
 }
@@ -566,6 +571,27 @@ sessionB.close()
 ```
 
 `createSession()` returns `null` on WASM (concurrent sessions are not supported in the single-threaded WebAssembly environment — use `LlamaBridge.generateStream()` there instead).
+
+### Keeping a chat inside the context window
+
+`LlamaSession.stream` is append-only, so a long chat eventually fills the context. `discard(keep, count)` evicts a range of tokens and shifts the rest down without re-decoding anything, and the SDK (`com.llamatik.sdk.chat`) does the token bookkeeping for you:
+
+```kotlin
+val session = LlamaBridge.createSession("chat") ?: error("sessions not supported")
+
+// Your own prompts: evict whole old turns when the context fills up
+val window = SessionContextWindow(session.asKvCache(), contextSize = 4096)
+when (window.makeRoom(neededTokens)) {
+    SessionContextWindow.Room.Fits, SessionContextWindow.Room.Trimmed -> { /* send only the new message */ }
+    SessionContextWindow.Room.Reset -> { /* cache cleared: send the system prompt and kept history */ }
+}
+
+// A whole chat: send only new text, evict old turns, rebuild when the cache cannot be reused
+val chat = ManagedChatSession(session.asPort(), contextSize = 4096)
+ChatRunner.stream(managed = chat, messages = history, contextTokens = 4096, /* callbacks */)
+```
+
+`Assistant` does this by default (`assistant.reuseKvCache = false` turns it off). `Agent` is opt-in with `reuseKvCache()` because each agent then holds its own context in memory; call `agent.close()` when you are done. A mismatch between the prompt and the cache costs speed, never correctness. Models whose KV cache cannot shift fall back to rebuilding from a shorter prompt. See the docs guide *Keeping a chat inside the context window*.
 
 ### Multi-Token Prediction (MTP)
 
