@@ -202,28 +202,54 @@ static std::string try_resolve_existing_model_path(const char *requested_path_cs
     return {};
 }
 
-static llama_model *load_model_with_fallback(const char *path) {
+// Creates a context on an already loaded model. When the GPU has no room for it, retries with the
+// KV cache and op offload kept off the GPU; the model's own layers stay where they are.
+static llama_context *init_context_with_fallback(llama_model *m, llama_context_params cparams) {
+    if (llama_context *c = llama_init_from_model(m, cparams)) return c;
+    LOGI("context: GPU allocation failed, retrying with the KV cache on the CPU");
+    cparams.offload_kqv = false;
+    cparams.op_offload  = false;
+    return llama_init_from_model(m, cparams);
+}
+
+// Loads the model at path and creates its context with cparams. When either step fails, retries
+// both with everything on the CPU: no GPU layers, and no KV cache or op offload to the GPU, so a
+// device that runs out of GPU memory for the KV cache still gets a working model.
+static bool load_model_and_context(const char *path, llama_context_params cparams,
+                                   llama_model **out_model, llama_context **out_ctx) {
     std::string resolved = try_resolve_existing_model_path(path);
     const char *final_path = resolved.empty() ? path : resolved.c_str();
-    if (!final_path || !final_path[0] || !fs_exists_safe(fs_from_utf8(final_path))) return nullptr;
+    if (!final_path || !final_path[0] || !fs_exists_safe(fs_from_utf8(final_path))) return false;
 
-    llama_model_params mp = llama_model_default_params();
-    mp.n_gpu_layers = g_gpu_layers.load(std::memory_order_relaxed);
+    for (const bool cpu_only : {false, true}) {
+        llama_model_params mp = llama_model_default_params();
+        mp.n_gpu_layers = g_gpu_layers.load(std::memory_order_relaxed);
 
 #if TARGET_OS_SIMULATOR
-    // iOS Simulator does not support Metal — force CPU-only loading
-    mp.load_mode    = LLAMA_LOAD_MODE_NONE;
-    mp.n_gpu_layers = 0;
-    mp.split_mode   = LLAMA_SPLIT_MODE_NONE;
+        // iOS Simulator does not support Metal — force CPU-only loading
+        mp.load_mode    = LLAMA_LOAD_MODE_NONE;
+        mp.n_gpu_layers = 0;
+        mp.split_mode   = LLAMA_SPLIT_MODE_NONE;
 #endif
+        if (cpu_only) {
+            LOGI("load: GPU load failed, retrying on the CPU");
+            mp.load_mode    = LLAMA_LOAD_MODE_NONE;
+            mp.n_gpu_layers = 0;
+            mp.split_mode   = LLAMA_SPLIT_MODE_NONE;
+            cparams.offload_kqv = false;
+            cparams.op_offload  = false;
+        }
 
-    llama_model *m = llama_model_load_from_file(final_path, mp);
-    if (m) return m;
-
-    mp.load_mode    = LLAMA_LOAD_MODE_NONE;
-    mp.n_gpu_layers = 0;
-    mp.split_mode   = LLAMA_SPLIT_MODE_NONE;
-    return llama_model_load_from_file(final_path, mp);
+        llama_model *m = llama_model_load_from_file(final_path, mp);
+        if (!m) continue;
+        if (llama_context *c = llama_init_from_model(m, cparams)) {
+            *out_model = m;
+            *out_ctx   = c;
+            return true;
+        }
+        llama_model_free(m);
+    }
+    return false;
 }
 
 static int tokenize_with_retry(const llama_vocab *vocab,
@@ -586,16 +612,12 @@ bool llama_embed_init(const char *model_path) {
         }, nullptr);
         g_backend_inited = true;
     }
-    model = load_model_with_fallback(model_path);
-    if (!model) return false;
-
     llama_context_params cp = llama_context_default_params();
     cp.embeddings      = true;
     cp.n_ctx           = 2048;
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    ctx = llama_init_from_model(model, cp);
-    if (!ctx) { llama_model_free(model); model = nullptr; return false; }
+    if (!load_model_and_context(model_path, cp, &model, &ctx)) return false;
     embedding_size = llama_model_n_embd(model);
     LOGI("embed: dim=%d", embedding_size);
     return true;
@@ -682,16 +704,6 @@ bool llama_generate_init(const char *model_path) {
     dbg_init();
     if (!g_backend_inited) { llama_backend_init(); g_backend_inited = true; }
 
-    // Load into locals first. Assigning straight to gen_model used to null out (and leak) a working
-    // model whenever a later init failed or pointed at a missing file, leaving the app believing a
-    // model was loaded while every generation answered "generator not ready".
-    llama_model *new_model = load_model_with_fallback(model_path);
-    if (!new_model) {
-        LOGI("generate: init failed, could not load model '%s'; keeping the previous model (loaded=%d)",
-             model_path ? model_path : "(null)", (gen_model && gen_ctx) ? 1 : 0);
-        return false;
-    }
-
     llama_context_params cparams = llama_context_default_params();
     cparams.embeddings     = false;
     cparams.n_ctx          = (uint32_t)g_context_length.load(std::memory_order_relaxed);
@@ -701,11 +713,14 @@ bool llama_generate_init(const char *model_path) {
     cparams.flash_attn_type = g_flash_attention.load(std::memory_order_relaxed)
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    llama_context *new_ctx = llama_init_from_model(new_model, cparams);
-    if (!new_ctx) {
-        llama_model_free(new_model);
-        LOGI("generate: init failed, could not create context; keeping the previous model (loaded=%d)",
-             (gen_model && gen_ctx) ? 1 : 0);
+    // Load into locals first. Assigning straight to gen_model used to null out (and leak) a working
+    // model whenever a later init failed or pointed at a missing file, leaving the app believing a
+    // model was loaded while every generation answered "generator not ready".
+    llama_model   *new_model = nullptr;
+    llama_context *new_ctx   = nullptr;
+    if (!load_model_and_context(model_path, cparams, &new_model, &new_ctx)) {
+        LOGI("generate: init failed, could not load model '%s' or create its context; keeping the previous model (loaded=%d)",
+             model_path ? model_path : "(null)", (gen_model && gen_ctx) ? 1 : 0);
         return false;
     }
 
@@ -1559,6 +1574,8 @@ bool llama_mtp_init(const char *model_path, int draft_len) {
     llama_model_params mparams = llama_model_default_params();
     mparams.load_mode    = g_use_mmap.load(std::memory_order_relaxed) ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
     mparams.n_gpu_layers = g_gpu_layers.load(std::memory_order_relaxed);
+    // llama.cpp skips the NextN (MTP) tensors unless asked; without them the MTP graph aborts.
+    mparams.load_mtp     = true;
     g_mtp_model = llama_model_load_from_file(model_path, mparams);
     if (!g_mtp_model) return false;
 
@@ -1666,7 +1683,7 @@ int64_t llama_session_create(void) {
     cparams.flash_attn_type = g_flash_attention.load(std::memory_order_relaxed)
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    llama_context *sctx = llama_init_from_model(gen_model, cparams);
+    llama_context *sctx = init_context_with_fallback(gen_model, cparams);
     if (!sctx) return -1;
 
     int64_t handle = g_next_session_id.fetch_add(1, std::memory_order_relaxed);
