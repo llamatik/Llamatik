@@ -62,21 +62,27 @@ internal object DesktopNativeLoader {
     private fun readCpuInfo(): String? =
         runCatching { File("/proc/cpuinfo").takeIf { it.canRead() }?.readText() }.getOrNull()
 
+    // Set once the library is loaded. Every bridge calls loadJni, and each System.load of a fresh copy
+    // would give that bridge its own native globals.
+    private var loadedJni: String? = null
+
     /**
-     * Extracts and loads the best JNI library. With [loadCompanions], every other library listed in
-     * `native-libs.txt` is loaded first (shared ggml/llama libs on platforms that ship them).
+     * Extracts and loads the best JNI library once per process, after the shared ggml/llama libraries
+     * listed in `native-libs.txt`. Later calls return the first result.
      * @return the base name that was loaded, e.g. `llama_jni_compat`
      */
-    fun loadJni(loadCompanions: Boolean = false): String {
+    @Synchronized
+    fun loadJni(): String {
+        loadedJni?.let { return it }
+
         val platform = platform()
-        val arch = System.getProperty("os.arch").lowercase(Locale.ROOT)
-        val cpuinfo = readCpuInfo()
         val resourceRoot = "/native/$platform"
         val tempDir = kotlin.io.path.createTempDirectory(prefix = "llamatik_${platform}_").toFile().also { it.deleteOnExit() }
+        nativeResourceNames(platform).filterNot { it.contains(BASE) }
+            .forEach { System.load(extract(resourceRoot, it, tempDir).absolutePath) }
 
-        val listed = nativeResourceNames(platform)
-        val companions = if (loadCompanions) listed.filterNot { it.contains(BASE) }.map { extract(resourceRoot, it, tempDir) } else emptyList()
-        companions.forEach { System.load(it.absolutePath) }
+        val arch = System.getProperty("os.arch").lowercase(Locale.ROOT)
+        val cpuinfo = readCpuInfo()
 
         val missing = missingBaseline(cpuinfo, platform, arch)
         val tried = candidates(platform, arch, cpuinfo, vulkanAllowed())
@@ -93,6 +99,7 @@ internal object DesktopNativeLoader {
         for (name in tried) {
             try {
                 System.load(extract(resourceRoot, System.mapLibraryName(name), tempDir).absolutePath)
+                loadedJni = name
                 return name
             } catch (e: UnsatisfiedLinkError) {
                 // e.g. the Vulkan build without libvulkan.so.1 installed: try the next candidate
