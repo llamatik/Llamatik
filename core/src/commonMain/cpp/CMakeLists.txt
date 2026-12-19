@@ -49,6 +49,11 @@ if(ANDROID)
     endif()
 endif()
 
+# SD compiles with GGML_MAX_NAME=160, but ggml here comes from llama.cpp, which
+# keeps the default 64. The mismatched struct ggml_tensor layouts make SD's
+# tensor copies corrupt neighbouring tensors, so build both with the same value.
+add_definitions(-DGGML_MAX_NAME=160)
+
 # Add llama.cpp as a subdirectory (builds ggml, llama, common, etc)
 add_subdirectory("${LLAMA_CPP_DIR}" "${CMAKE_BINARY_DIR}/llama")
 
