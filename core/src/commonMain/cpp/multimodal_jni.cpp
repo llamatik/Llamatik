@@ -11,6 +11,7 @@
 #include <cstdlib>
 #include <cstdio>
 #include <cstdarg>
+#include <memory>
 
 // Returns the byte length of the longest valid UTF-8 prefix of [data, data+len).
 // Trailing incomplete multi-byte sequences are excluded.
@@ -153,12 +154,14 @@ static void stream_vlm(
     const int          n_ctx    = (int)llama_n_ctx(mm_ctx);
     const int          max_toks = 640;
 
-    llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128, 1.10f, 0.0f, 0.10f));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.90f, 1));
-    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.35f));
-    llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
+            llama_sampler_chain_init(llama_sampler_chain_default_params()),
+            llama_sampler_free);
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128, 1.10f, 0.0f, 0.10f));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.90f, 1));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.35f));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     char        piece_buf[512];
     char        spec_buf[64];
@@ -168,7 +171,7 @@ static void stream_vlm(
         if (mm_cancel.load(std::memory_order_relaxed)) break;
         if (n_past >= n_ctx) break;
 
-        llama_token tok = llama_sampler_sample(sampler, mm_ctx, -1);
+        llama_token tok = llama_sampler_sample(sampler.get(), mm_ctx, -1);
         if (tok < 0 || llama_vocab_is_eog(vocab, tok)) break;
 
         // Check for EOT special pieces
@@ -182,7 +185,7 @@ static void stream_vlm(
             }
         }
 
-        llama_sampler_accept(sampler, tok);
+        llama_sampler_accept(sampler.get(), tok);
 
         int nn = llama_token_to_piece(vocab, tok, piece_buf, (int)sizeof(piece_buf), 0, 0);
         if (nn > 0) {
@@ -197,6 +200,10 @@ static void stream_vlm(
                     env->CallVoidMethod(jCallback, m.onDelta, delta);
                     env->DeleteLocalRef(delta);
                 }
+                // A callback that threw leaves its exception pending, and no further JNI call may
+                // be made while it is. Stop here; the exception reaches the Kotlin caller when the
+                // native call returns.
+                if (env->ExceptionCheck()) return;
             }
         }
 
@@ -210,15 +217,12 @@ static void stream_vlm(
 
         if (llama_decode(mm_ctx, step) != 0) {
             llama_batch_free(step);
-            llama_sampler_free(sampler);
             env->CallVoidMethod(jCallback, m.onError,
                     env->NewStringUTF("llama_decode failed mid-stream"));
             return;
         }
         llama_batch_free(step);
     }
-
-    llama_sampler_free(sampler);
 
     // Flush any leftover bytes before signalling completion (only the valid UTF-8 prefix).
     if (!utf8_tail.empty()) {
@@ -233,6 +237,7 @@ static void stream_vlm(
         }
     }
 
+    if (env->ExceptionCheck()) return;
     env->CallVoidMethod(jCallback, m.onComplete);
 }
 
