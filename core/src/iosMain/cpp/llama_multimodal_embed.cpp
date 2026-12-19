@@ -178,12 +178,19 @@ static void stream_vlm_c(
 
 extern "C" {
 
-bool vlm_init(const char *model_path, const char *mmproj_path) {
-    // Release previously loaded resources
-    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
-    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
-    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
+// Free the multimodal runtime, keeping the backend up. The frees accept null.
+static void release_mm_runtime() {
+    mtmd_free(mm_mtmd);
+    llama_free(mm_ctx);
+    llama_model_free(mm_model);
+    mm_mtmd  = nullptr;
+    mm_ctx   = nullptr;
+    mm_model = nullptr;
+}
 
+bool vlm_init(const char *model_path, const char *mmproj_path) {
+    // The new model, context and mtmd context are loaded into locals, and the current ones are freed
+    // only once all three are ready, so a failed init keeps the model that was working.
     if (!model_path || !mmproj_path) {
         VLME("vlm_init: null path");
         return false;
@@ -202,8 +209,8 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
     mparams.n_gpu_layers = 0;
 #endif
 
-    mm_model = llama_model_load_from_file(model_path, mparams);
-    if (!mm_model) {
+    llama_model *new_model = llama_model_load_from_file(model_path, mparams);
+    if (!new_model) {
         VLME("vlm_init: failed to load model");
         return false;
     }
@@ -213,11 +220,10 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
     cparams.embeddings      = false;
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    mm_ctx = llama_init_from_model(mm_model, cparams);
-    if (!mm_ctx) {
+    llama_context *new_ctx = llama_init_from_model(new_model, cparams);
+    if (!new_ctx) {
         VLME("vlm_init: failed to create context");
-        llama_model_free(mm_model);
-        mm_model = nullptr;
+        llama_model_free(new_model);
         return false;
     }
 
@@ -232,13 +238,18 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
     mctx_params.use_gpu = false;
 #endif
 
-    mm_mtmd = mtmd_init_from_file(mmproj_path, mm_model, mctx_params);
-    if (!mm_mtmd) {
+    mtmd_context *new_mtmd = mtmd_init_from_file(mmproj_path, new_model, mctx_params);
+    if (!new_mtmd) {
         VLME("vlm_init: failed to init mtmd context");
-        llama_free(mm_ctx);   mm_ctx   = nullptr;
-        llama_model_free(mm_model); mm_model = nullptr;
+        llama_free(new_ctx);
+        llama_model_free(new_model);
         return false;
     }
+
+    release_mm_runtime();
+    mm_model = new_model;
+    mm_ctx   = new_ctx;
+    mm_mtmd  = new_mtmd;
 
     VLMI("vlm_init: ready. n_ctx=%d", (int)llama_n_ctx(mm_ctx));
     return true;
@@ -289,9 +300,7 @@ void vlm_cancel(void) {
 }
 
 void vlm_release(void) {
-    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
-    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
-    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
+    release_mm_runtime();
     if (mm_backend_inited) {
         llama_backend_free();
         mm_backend_inited = false;

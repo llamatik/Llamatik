@@ -67,6 +67,16 @@ static std::atomic<bool>     mm_cancel        {false};
 //                              HELPERS
 // ===================================================================================
 
+// Free the multimodal runtime, keeping the backend up. The frees accept null.
+static void release_mm_runtime() {
+    mtmd_free(mm_mtmd);
+    llama_free(mm_ctx);
+    llama_model_free(mm_model);
+    mm_mtmd  = nullptr;
+    mm_ctx   = nullptr;
+    mm_model = nullptr;
+}
+
 // Re-use the StreamMethods / resolve helper pattern from llama_jni.cpp
 struct VlmStreamMethods {
     jmethodID onDelta;
@@ -246,11 +256,8 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
         JNIEnv *env, jobject,
         jstring jModelPath, jstring jMmprojPath) {
 
-    // Release previously loaded resources
-    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
-    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
-    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
-
+    // The new model, context and mtmd context are loaded into locals, and the current ones are freed
+    // only once all three are ready, so a failed init keeps the model that was working.
     if (!jModelPath || !jMmprojPath) {
         VLME("initModel: null path argument");
         return JNI_FALSE;
@@ -267,9 +274,9 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
     VLMI("initModel: loading model %s", modelPath ? modelPath : "(null)");
 
     llama_model_params mparams = llama_model_default_params();
-    mm_model = llama_model_load_from_file(modelPath, mparams);
+    llama_model *new_model = llama_model_load_from_file(modelPath, mparams);
 
-    if (!mm_model) {
+    if (!new_model) {
         VLME("initModel: failed to load model");
         env->ReleaseStringUTFChars(jModelPath,  modelPath);
         env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
@@ -281,11 +288,10 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
     cparams.embeddings      = false;
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    mm_ctx = llama_init_from_model(mm_model, cparams);
-    if (!mm_ctx) {
+    llama_context *new_ctx = llama_init_from_model(new_model, cparams);
+    if (!new_ctx) {
         VLME("initModel: failed to create llama_context");
-        llama_model_free(mm_model);
-        mm_model = nullptr;
+        llama_model_free(new_model);
         env->ReleaseStringUTFChars(jModelPath,  modelPath);
         env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
         return JNI_FALSE;
@@ -299,17 +305,22 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
     mctx_params.n_threads     = 4;
     mctx_params.warmup        = false;
 
-    mm_mtmd = mtmd_init_from_file(mmprojPath, mm_model, mctx_params);
+    mtmd_context *new_mtmd = mtmd_init_from_file(mmprojPath, new_model, mctx_params);
 
     env->ReleaseStringUTFChars(jModelPath,  modelPath);
     env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
 
-    if (!mm_mtmd) {
+    if (!new_mtmd) {
         VLME("initModel: failed to init mtmd context");
-        llama_free(mm_ctx);          mm_ctx   = nullptr;
-        llama_model_free(mm_model);  mm_model = nullptr;
+        llama_free(new_ctx);
+        llama_model_free(new_model);
         return JNI_FALSE;
     }
+
+    release_mm_runtime();
+    mm_model = new_model;
+    mm_ctx   = new_ctx;
+    mm_mtmd  = new_mtmd;
 
     VLMI("initModel: ready. n_ctx=%u", (unsigned)llama_n_ctx(mm_ctx));
     return JNI_TRUE;
@@ -391,9 +402,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_llamatik_core_platform_MultimodalBridge_release(
         JNIEnv * /*env*/, jobject /*thiz*/) {
-    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
-    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
-    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
+    release_mm_runtime();
     if (mm_backend_inited) {
         llama_backend_free();
         mm_backend_inited = false;
