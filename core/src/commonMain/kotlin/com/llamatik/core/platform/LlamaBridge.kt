@@ -3,6 +3,9 @@ package com.llamatik.core.platform
 import com.llamatik.core.platform.LlamaBridge.initGenerateModel
 
 
+/** [LlamaBridge.updateGenerateParams] gpuLayers value that keeps the platform's own default. */
+const val GPU_LAYERS_PLATFORM_DEFAULT: Int = -2
+
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 expect object LlamaBridge {
     fun getModelPath(modelFileName: String): String
@@ -123,6 +126,10 @@ expect object LlamaBridge {
 
     fun nativeCancelGenerate()
 
+    /**
+     * Sets the generation parameters. [gpuLayers] takes effect on the next model load;
+     * [GPU_LAYERS_PLATFORM_DEFAULT] keeps the platform default.
+     */
     fun updateGenerateParams(
         temperature: Float,
         maxTokens: Int,
@@ -134,7 +141,7 @@ expect object LlamaBridge {
         useMmap: Boolean,
         flashAttention: Boolean,
         batchSize: Int,
-        gpuLayers: Int = 0,
+        gpuLayers: Int = GPU_LAYERS_PLATFORM_DEFAULT,
     )
 }
 
