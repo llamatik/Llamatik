@@ -39,6 +39,11 @@ typedef void (*llm_on_error)(const char *utf8, void *user);
 
 void llama_generate_cancel(void);
 
+// Stops new calls from starting, cancels the running generation and every session, and waits up to
+// timeout_ms for the calls in progress to return. Returns true when none is left, so the models can be
+// freed safely. Calls made afterwards return at once without doing any work.
+bool llama_begin_shutdown(int timeout_ms);
+
 void llama_generate_stream(const char *prompt,
         llm_on_delta on_delta, llm_on_done on_done, llm_on_error on_error,
         void *user);
