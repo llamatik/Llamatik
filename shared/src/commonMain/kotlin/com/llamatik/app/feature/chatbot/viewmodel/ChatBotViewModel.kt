@@ -38,6 +38,7 @@ import com.llamatik.app.feature.chatbot.utils.VectorStoreItem
 import com.llamatik.app.feature.chatbot.utils.chunkText
 import com.llamatik.app.feature.chatbot.utils.cosineD
 import com.llamatik.app.feature.chatbot.utils.retrieveContext
+import com.llamatik.app.feature.debugmenu.repositories.KV_CACHE_ENABLED_KEY
 import com.llamatik.app.feature.news.NewsFeedDetailScreen
 import com.llamatik.app.feature.news.NewsFeedScreen
 import com.llamatik.app.feature.news.repositories.FeedItem
@@ -3169,10 +3170,12 @@ class ChatBotViewModel(
         )
     }
 
+    private fun isKvCacheEnabled(): Boolean = settings.getBoolean(KV_CACHE_ENABLED_KEY, true)
+
     /** Saves the live KV cache as the current chat's state, so reopening the chat can continue from it. */
     private suspend fun saveChatKv() {
         val id = currentChatId ?: return
-        if (_state.value.isTemporaryChat || !_state.value.isGenerateModelLoaded) return
+        if (_state.value.isTemporaryChat || !_state.value.isGenerateModelLoaded || !isKvCacheEnabled()) return
         if (ChatKvStore.save(id, kvFingerprint())) kvOwnerChatId = id
     }
 
@@ -3186,7 +3189,7 @@ class ChatBotViewModel(
             if (!alreadyLoaded) {
                 kvCacheValid = false
                 kvOwnerChatId = null
-                if (_state.value.isGenerateModelLoaded && ChatKvStore.restore(chatId, kvFingerprint())) {
+                if (isKvCacheEnabled() && _state.value.isGenerateModelLoaded && ChatKvStore.restore(chatId, kvFingerprint())) {
                     kvCacheValid = true
                     kvOwnerChatId = chatId
                 }
@@ -3411,7 +3414,10 @@ class ChatBotViewModel(
     }
 
     private suspend fun refreshSessions() {
-        _state.value = _state.value.copy(chatSessions = chatHistoryRepository.getSummaries())
+        val summaries = chatHistoryRepository.getSummaries()
+        _state.value = _state.value.copy(chatSessions = summaries)
+        // Chats dropped by the history limit leave their saved KV cache behind; remove it here.
+        ChatKvStore.prune(summaries.map { it.id })
     }
 
     private fun toPersistedMessages(messages: List<ChatUiModel.Message>): List<PersistedChatMessage> {

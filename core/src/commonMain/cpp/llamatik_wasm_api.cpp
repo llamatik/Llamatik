@@ -28,6 +28,9 @@ static const llama_vocab * g_vocab = nullptr;
 
 static int32_t g_cur_pos = 0;
 static bool g_session_has_prompt = false;
+// The tokens held in g_ctx's KV cache, in order: g_tokens.size() == g_cur_pos. Lets a new prompt reuse
+// the prefix it shares with the cache, as the native generateContinue does.
+static std::vector<llama_token> g_tokens;
 
 static void free_if(void * p) {
     if (p) std::free(p);
@@ -62,6 +65,7 @@ static void destroy_runtime() {
     g_vocab = nullptr;
     g_cur_pos = 0;
     g_session_has_prompt = false;
+    g_tokens.clear();
 }
 
 static void reset_session_state() {
@@ -69,6 +73,7 @@ static void reset_session_state() {
     llama_memory_clear(llama_get_memory(g_ctx), false);
     g_cur_pos = 0;
     g_session_has_prompt = false;
+    g_tokens.clear();
 }
 
 static int32_t tokenize_dynamic(
@@ -211,7 +216,16 @@ static bool feed_tokens_ctx(llama_context * ctx, int32_t & cur_pos, const std::v
 
 static bool feed_tokens(const std::vector<llama_token> & tokens) {
     if (!g_ctx || !g_vocab) return false;
-    return feed_tokens_ctx(g_ctx, g_cur_pos, tokens);
+    const int32_t before = g_cur_pos;
+    const bool ok = feed_tokens_ctx(g_ctx, g_cur_pos, tokens);
+    if (ok) {
+        g_tokens.insert(g_tokens.end(), tokens.begin(), tokens.end());
+    } else {
+        // A failed decode may have consumed whole chunks. Drop them so the cache and g_tokens agree.
+        llama_memory_seq_rm(llama_get_memory(g_ctx), 0, before, -1);
+        g_cur_pos = before;
+    }
+    return ok;
 }
 
 static char * make_c_string(const std::string & s) {
@@ -318,20 +332,49 @@ int llamatik_llama_session_prompt(const char * prompt) {
     return 1;
 }
 
+// Continues the conversation with the FULL prompt, like the native generateContinue: the prompt is
+// tokenized, the prefix it shares with the cached tokens is kept, and only the rest is decoded. A prompt
+// that diverges from the cache (edited history, new chat) is re-decoded from the first difference, and
+// one that shares nothing starts fresh.
 EMSCRIPTEN_KEEPALIVE
 int llamatik_llama_session_continue(const char * prompt) {
     if (!g_ctx || !g_model || !g_vocab) return 0;
-    if (!g_session_has_prompt) {
+    if (!g_session_has_prompt || g_tokens.empty()) {
         return llamatik_llama_session_prompt(prompt);
     }
 
     std::string p = prompt ? prompt : "";
     std::vector<llama_token> tokens;
-    const int32_t n = tokenize_dynamic(g_vocab, p, tokens, false, true);
+    const int32_t n = tokenize_dynamic(g_vocab, p, tokens, true, true);
     if (n <= 0) return 0;
 
-    if (!feed_tokens(tokens)) return 0;
+    size_t n_common = 0;
+    const size_t max_common = std::min(tokens.size(), g_tokens.size());
+    while (n_common < max_common && tokens[n_common] == g_tokens[n_common]) n_common++;
 
+    if (n_common == 0) {
+        return llamatik_llama_session_prompt(prompt);
+    }
+    // Sampling needs logits from a freshly decoded token, so always re-decode at least the last one.
+    if (n_common == tokens.size()) n_common--;
+    if (n_common == 0) {
+        return llamatik_llama_session_prompt(prompt);
+    }
+
+    if (n_common < g_tokens.size()) {
+        if (!llama_memory_seq_rm(llama_get_memory(g_ctx), 0, (llama_pos) n_common, -1)) {
+            // This model's cache cannot drop a tail (recurrent/SWA). Rebuild it.
+            return llamatik_llama_session_prompt(prompt);
+        }
+        g_tokens.resize(n_common);
+        g_cur_pos = (int32_t) n_common;
+    }
+
+    const std::vector<llama_token> suffix(tokens.begin() + (long) n_common, tokens.end());
+    if (!feed_tokens(suffix)) {
+        // No room left or the decode failed: start over from the whole prompt.
+        return llamatik_llama_session_prompt(prompt);
+    }
     return 1;
 }
 
@@ -339,8 +382,9 @@ int llamatik_llama_session_continue(const char * prompt) {
 // moves it to IndexedDB). Returns 1 on success.
 EMSCRIPTEN_KEEPALIVE
 int llamatik_llama_state_save(const char * path) {
-    if (!g_ctx || !path || !*path || g_cur_pos <= 0) return 0;
-    return llama_state_save_file(g_ctx, path, nullptr, 0) ? 1 : 0;
+    if (!g_ctx || !path || !*path || g_tokens.empty()) return 0;
+    // g_tokens always matches the cached positions, so what is saved is exactly what a restore gets back.
+    return llama_state_save_file(g_ctx, path, g_tokens.data(), g_tokens.size()) ? 1 : 0;
 }
 
 // Restores a state written by llamatik_llama_state_save into the generation context. On failure the
@@ -350,18 +394,20 @@ int llamatik_llama_state_load(const char * path) {
     if (!g_ctx || !path || !*path) return 0;
     reset_session_state();
 
+    g_tokens.resize((size_t) std::max<int32_t>(1, llama_n_ctx(g_ctx)));
     size_t n_tokens = 0;
-    if (!llama_state_load_file(g_ctx, path, nullptr, 0, &n_tokens)) {
+    if (!llama_state_load_file(g_ctx, path, g_tokens.data(), g_tokens.size(), &n_tokens) || n_tokens == 0) {
         reset_session_state();
         return 0;
     }
+    g_tokens.resize(n_tokens);
 
-    const llama_pos last = llama_memory_seq_pos_max(llama_get_memory(g_ctx), 0);
-    if (last < 0) {
+    // The cache must hold exactly the restored tokens, otherwise later prefix matching would be wrong.
+    if (llama_memory_seq_pos_max(llama_get_memory(g_ctx), 0) + 1 != (llama_pos) n_tokens) {
         reset_session_state();
         return 0;
     }
-    g_cur_pos = last + 1;
+    g_cur_pos = (int32_t) n_tokens;
     g_session_has_prompt = true;
     return 1;
 }
@@ -396,6 +442,7 @@ char * llamatik_llama_generate(const char * prompt) {
         if (llama_decode(g_ctx, batch) != 0) {
             break;
         }
+        g_tokens.push_back(id);
         g_cur_pos++;
     }
 
@@ -437,6 +484,7 @@ char * llamatik_llama_generate_continue(const char * prompt) {
         if (llama_decode(g_ctx, batch) != 0) {
             break;
         }
+        g_tokens.push_back(id);
         g_cur_pos++;
     }
 
@@ -501,6 +549,7 @@ void llamatik_llama_generate_stream(const char * prompt) {
             js_emit_error_utf8("Decode failed during generation");
             break;
         }
+        g_tokens.push_back(id);
         g_cur_pos++;
     }
 
@@ -565,6 +614,7 @@ void llamatik_llama_generate_continue_stream(const char * prompt) {
             js_emit_error_utf8("Decode failed during generation");
             break;
         }
+        g_tokens.push_back(id);
         g_cur_pos++;
     }
 

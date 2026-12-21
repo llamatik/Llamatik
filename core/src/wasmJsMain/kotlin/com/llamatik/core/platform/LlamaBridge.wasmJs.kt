@@ -144,9 +144,8 @@ actual object LlamaBridge {
             return
         }
 
-        // Always pass the full prompt — WASM rebuilds the full conversation each turn
-        // because applyChatTemplate returns null. generate_continue would corrupt the
-        // KV cache by appending a full prompt on top of a prior turn's context.
+        // Starts from an empty context: always pass the full prompt. To reuse the KV cache across turns,
+        // use generateContinueStream, which also takes the full prompt and decodes only what changed.
         wasmScope.launch {
             workerRequest(
                 idbKey = idbKey,
