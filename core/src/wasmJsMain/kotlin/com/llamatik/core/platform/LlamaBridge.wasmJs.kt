@@ -96,8 +96,28 @@ actual object LlamaBridge {
         return true
     }
 
-    actual fun sessionSave(path: String): Boolean = false
-    actual fun sessionLoad(path: String): Boolean = false
+    /**
+     * Saves the KV state to IndexedDB under [path], which is only a key here, not a file path.
+     * The worker does the work, so the result is "queued", not "stored": it returns `false` only when
+     * no model is ready. Requests are ordered, so a [generateContinueStream] issued right after
+     * [sessionLoad] runs on the restored state, and a failed restore leaves an empty context.
+     * Needs a `llamatik_wasm` build that exports the state functions. Older builds fail in the worker.
+     */
+    actual fun sessionSave(path: String): Boolean = queueStateRequest("state_save", path)
+
+    /** See [sessionSave]. */
+    actual fun sessionLoad(path: String): Boolean {
+        val queued = queueStateRequest("state_load", path)
+        if (queued) hasSession.store(true)
+        return queued
+    }
+
+    private fun queueStateRequest(type: String, key: String): Boolean {
+        if (!modelReady.load() || key.isBlank()) return false
+        val (idbKey, fsPath) = modelKeys() ?: return false
+        workerRequest(idbKey = idbKey, fsPath = fsPath, type = type, prompt = key)
+        return true
+    }
 
     actual fun generateWithContext(systemPrompt: String, contextBlock: String, userPrompt: String): String =
         generate("$systemPrompt\n\n$contextBlock\n\n$userPrompt")

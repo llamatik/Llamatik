@@ -25,6 +25,8 @@ actual object AppStorage {
         return decode(v)
     }
 
+    actual fun absolutePath(relativePath: String): String = key(relativePath)
+
     actual fun exists(relativePath: String): Boolean {
         return localStorageGet(key(relativePath)) != null
     }

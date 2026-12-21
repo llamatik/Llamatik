@@ -335,6 +335,37 @@ int llamatik_llama_session_continue(const char * prompt) {
     return 1;
 }
 
+// Saves the generation context's KV state to [path] (a file in the Emscripten FS; the worker
+// moves it to IndexedDB). Returns 1 on success.
+EMSCRIPTEN_KEEPALIVE
+int llamatik_llama_state_save(const char * path) {
+    if (!g_ctx || !path || !*path || g_cur_pos <= 0) return 0;
+    return llama_state_save_file(g_ctx, path, nullptr, 0) ? 1 : 0;
+}
+
+// Restores a state written by llamatik_llama_state_save into the generation context. On failure the
+// context is left empty. Returns 1 on success.
+EMSCRIPTEN_KEEPALIVE
+int llamatik_llama_state_load(const char * path) {
+    if (!g_ctx || !path || !*path) return 0;
+    reset_session_state();
+
+    size_t n_tokens = 0;
+    if (!llama_state_load_file(g_ctx, path, nullptr, 0, &n_tokens)) {
+        reset_session_state();
+        return 0;
+    }
+
+    const llama_pos last = llama_memory_seq_pos_max(llama_get_memory(g_ctx), 0);
+    if (last < 0) {
+        reset_session_state();
+        return 0;
+    }
+    g_cur_pos = last + 1;
+    g_session_has_prompt = true;
+    return 1;
+}
+
 EMSCRIPTEN_KEEPALIVE
 char * llamatik_llama_generate(const char * prompt) {
     if (!g_ctx || !g_model || !g_vocab) {

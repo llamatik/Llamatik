@@ -1,7 +1,5 @@
 package com.llamatik.core.platform
 
-import com.llamatik.core.platform.LlamaBridge.initGenerateModel
-
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 expect object LlamaBridge {
@@ -54,10 +52,18 @@ expect object LlamaBridge {
     /** Clears KV/session state but keeps the model/context loaded. */
     fun sessionReset(): Boolean
 
-    /** Saves KV/session state to a file path. */
+    /**
+     * Saves KV/session state to a file path. Restore it with [sessionLoad] for the same model and
+     * context settings; anything else fails to load. On WASM [path] is an IndexedDB key and the
+     * call only queues the work, see the WASM implementation.
+     */
     fun sessionSave(path: String): Boolean
 
-    /** Loads KV/session state from a file path. */
+    /**
+     * Loads KV/session state from a file path. On failure the session is cleared. Later
+     * [generateContinueStream] calls reuse the longest prefix shared with the restored tokens, so
+     * edited history is re-decoded from the first difference.
+     */
     fun sessionLoad(path: String): Boolean
 
     /**

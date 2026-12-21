@@ -289,7 +289,77 @@ function handleSessionMessage(m) {
   }
 }
 
-self.onmessage = async (ev) => {
+// ---- Persisted KV state (per chat). Blobs live in the existing "chunks"/"meta" IndexedDB stores under a
+// "kv:" prefix, so the database schema does not change and model keys can never collide with them. ----
+
+const KV_FS_PATH = "/llamatik_kv_state.bin";
+
+function idbPut(db, store, key, value) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, "readwrite");
+    tx.objectStore(store).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(String(tx.error || "idb put error"));
+  });
+}
+
+function idbGet(db, store, key) {
+  return new Promise((resolve, reject) => {
+    const r = db.transaction(store, "readonly").objectStore(store).get(key);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(String(r.error || "idb get error"));
+  });
+}
+
+// Replies with the same message the session requests use, so the Kotlin side needs no new plumbing.
+function postStateResult(m, ok) {
+  post({ type: "session_info", requestId: m.requestId, sessionId: 0, ok, tokenCount: 0, canShift: false });
+  post({ type: "done", requestId: m.requestId });
+}
+
+async function handleStateMessage(m) {
+  const key = "kv:" + String(m.prompt || "");
+  const saveFn = Module._llamatik_llama_state_save;
+  const loadFn = Module._llamatik_llama_state_load;
+  // Older llamatik_wasm builds do not export the state functions; report failure instead of throwing.
+  if (typeof saveFn !== "function" || typeof loadFn !== "function") {
+    postStateResult(m, false);
+    return;
+  }
+
+  let ok = false;
+  try {
+    const db = await openDb();
+    if (m.type === "state_save") {
+      if (Module.ccall("llamatik_llama_state_save", "number", ["string"], [KV_FS_PATH]) === 1) {
+        const bytes = Module.FS.readFile(KV_FS_PATH);
+        await idbPut(db, "chunks", key + "#0", bytes);
+        await idbPut(db, "meta", key, "1");
+        ok = true;
+      }
+    } else if (m.type === "state_load") {
+      const blob = await idbGet(db, "chunks", key + "#0");
+      if (blob != null) {
+        Module.FS.writeFile(KV_FS_PATH, chunkToU8(blob));
+        ok = Module.ccall("llamatik_llama_state_load", "number", ["string"], [KV_FS_PATH]) === 1;
+      }
+    }
+  } catch (e) {
+    ok = false;
+  } finally {
+    try { Module.FS.unlink(KV_FS_PATH); } catch (_) {}
+  }
+  postStateResult(m, ok);
+}
+
+// Messages are handled strictly in arrival order. State save/load await IndexedDB, and without this a
+// generate request posted right after a load would run on the empty context before the load finished.
+let messageChain = Promise.resolve();
+self.onmessage = (ev) => {
+  messageChain = messageChain.then(() => handleMessage(ev)).catch(() => {});
+};
+
+async function handleMessage(ev) {
   const m = ev.data || {};
 
   try {
@@ -397,6 +467,11 @@ self.onmessage = async (ev) => {
       return;
     }
 
+    if (m.type === "state_save" || m.type === "state_load") {
+      await handleStateMessage(m);
+      return;
+    }
+
     if (typeof m.type === "string" && m.type.startsWith("session_")) {
       handleSessionMessage(m);
       return;
@@ -411,4 +486,4 @@ self.onmessage = async (ev) => {
       detail: e && e.stack ? String(e.stack) : ""
     });
   }
-};
+}
