@@ -116,9 +116,11 @@ async function loadModule() {
   return Module;
 }
 
-async function ensureModel(idbKey, fsPath) {
+async function ensureModel(idbKey, fsPath, nCtx, nBatch) {
   const mod = await loadModule();
-  const requestedKey = `${idbKey}::${fsPath}`;
+  nCtx = nCtx | 0 || 4096;
+  nBatch = nBatch | 0 || 256;
+  const requestedKey = `${idbKey}::${fsPath}::${nCtx}::${nBatch}`;
 
   // Already initialized for same model
   if (initDone && currentModelKey === requestedKey) {
@@ -142,16 +144,24 @@ async function ensureModel(idbKey, fsPath) {
   currentModelKey = requestedKey;
 
   initPromise = (async () => {
-    if (!(mod.__llamatik_model_loaded && mod.__llamatik_model_path === fsPath)) {
-      await loadFileFromIdb(idbKey, fsPath);
+    const cfg = nCtx + "x" + nBatch;
+    if (!(mod.__llamatik_model_loaded && mod.__llamatik_model_path === fsPath && mod.__llamatik_model_cfg === cfg)) {
+      // The file only needs copying out of IndexedDB when it is a different model; a changed context size
+      // just reloads the model that is already in the virtual file system.
+      if (mod.__llamatik_model_path !== fsPath) await loadFileFromIdb(idbKey, fsPath);
 
-      const ok = mod.ccall("llamatik_llama_init_generate", "number", ["string"], [fsPath]);
+      mod.__llamatik_model_loaded = false;
+      // Older builds do not export the sized init and always use 4096 / 256.
+      const ok = typeof mod._llamatik_llama_init_generate_ex === "function"
+        ? mod.ccall("llamatik_llama_init_generate_ex", "number", ["string", "number", "number"], [fsPath, nCtx, nBatch])
+        : mod.ccall("llamatik_llama_init_generate", "number", ["string"], [fsPath]);
       if (ok !== 1) {
         throw new Error("llamatik_llama_init_generate returned " + ok);
       }
 
       mod.__llamatik_model_loaded = true;
       mod.__llamatik_model_path = fsPath;
+      mod.__llamatik_model_cfg = cfg;
     }
 
     initDone = true;
@@ -241,6 +251,97 @@ function sessionInfo(m, ok) {
   post({ type: "session_info", requestId: m.requestId, sessionId: id, ok, tokenCount, canShift });
 }
 
+// ---- Generation: driven step by step so a stop request can be handled while a reply is being produced ----
+
+let cancelRequested = false;
+
+const yieldToEventLoop = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// Sampling settings travel with each request; older builds without the engine ignore them.
+function applyParams(p) {
+  if (!p || typeof Module._llamatik_gen_set_params !== "function") return;
+  Module.ccall(
+    "llamatik_gen_set_params", null,
+    ["number", "number", "number", "number", "number"],
+    [p.temperature, p.maxTokens | 0, p.topP, p.topK | 0, p.repeatPenalty]
+  );
+}
+
+// kind: "generate" | "continue" | "chat" | "json" | "session"
+async function runGeneration(m, kind) {
+  const rid = m.requestId;
+  if (currentRequestId != null) {
+    post({ type: "error", requestId: rid, error: "Generation already in progress" });
+    post({ type: "done", requestId: rid });
+    return;
+  }
+  if (typeof Module._llamatik_gen_begin !== "function") {
+    // A llamatik_wasm build from before the incremental engine: run the old blocking exports.
+    runLegacyGeneration(m, kind);
+    return;
+  }
+
+  currentRequestId = rid;
+  cancelRequested = false;
+  Module.__llamatik_hold_done = true;
+  try {
+    applyParams(m.params);
+    let ok;
+    const str = (v) => (v == null ? "" : String(v));
+    switch (kind) {
+      case "session":
+        ok = Module.ccall("llamatik_gen_begin", "number", ["number", "number", "string", "string"], [m.sessionId, 1, m.prompt, ""]);
+        break;
+      case "chat":
+        ok = Module.ccall(
+          "llamatik_gen_begin_chat", "number",
+          ["number", "string", "string", "string", "string", "string"],
+          [0, str(m.system), str(m.context), str(m.user), m.json ? "json" : "", str(m.schema)]
+        );
+        break;
+      case "json":
+        ok = Module.ccall("llamatik_gen_begin_json", "number", ["string", "string"], [str(m.prompt), str(m.schema)]);
+        break;
+      default:
+        ok = Module.ccall("llamatik_gen_begin", "number", ["number", "number", "string", "string"], [0, kind === "continue" ? 1 : 0, m.prompt, ""]);
+    }
+    if (ok === 1) {
+      while (true) {
+        if (cancelRequested) {
+          Module.ccall("llamatik_gen_finish", null, [], []);
+          break;
+        }
+        if (Module.ccall("llamatik_gen_step", "number", ["number"], [1]) !== 1) break;
+        await yieldToEventLoop();
+      }
+    }
+  } finally {
+    Module.__llamatik_hold_done = false;
+    currentRequestId = null;
+    cancelRequested = false;
+  }
+  if (kind === "session") sessionInfo(m, true);
+  post({ type: "done", requestId: rid });
+}
+
+function runLegacyGeneration(m, kind) {
+  currentRequestId = m.requestId;
+  if (kind === "session") {
+    Module.__llamatik_hold_done = true;
+    try {
+      Module.ccall("llamatik_session_stream", null, ["number", "string"], [m.sessionId, m.prompt]);
+    } finally {
+      Module.__llamatik_hold_done = false;
+      currentRequestId = null;
+    }
+    sessionInfo(m, true);
+    post({ type: "done", requestId: m.requestId });
+    return;
+  }
+  const fn = kind === "continue" ? "llamatik_llama_generate_continue_stream" : "llamatik_llama_generate_stream";
+  Module.ccall(fn, null, ["string"], [m.prompt || m.user || ""]);
+}
+
 function handleSessionMessage(m) {
   const id = m.sessionId;
   const rid = m.requestId;
@@ -268,19 +369,6 @@ function handleSessionMessage(m) {
     case "session_discard": {
       const ok = call("llamatik_session_discard", ["number", "number", "number"], [id, m.keep | 0, m.count | 0]) === 1;
       sessionInfo(m, ok);
-      post({ type: "done", requestId: rid });
-      return;
-    }
-    case "session_stream": {
-      currentRequestId = rid;
-      Module.__llamatik_hold_done = true;
-      try {
-        Module.ccall("llamatik_session_stream", null, ["number", "string"], [id, m.prompt]);
-      } finally {
-        Module.__llamatik_hold_done = false;
-        currentRequestId = null;
-      }
-      sessionInfo(m, true);
       post({ type: "done", requestId: rid });
       return;
     }
@@ -356,6 +444,11 @@ async function handleStateMessage(m) {
 // generate request posted right after a load would run on the empty context before the load finished.
 let messageChain = Promise.resolve();
 self.onmessage = (ev) => {
+  // A stop request must not wait behind the generation it is meant to end.
+  if (ev.data && ev.data.type === "cancel") {
+    cancelRequested = true;
+    return;
+  }
   messageChain = messageChain.then(() => handleMessage(ev)).catch(() => {});
 };
 
@@ -365,7 +458,7 @@ async function handleMessage(ev) {
   try {
     if (m.type === "init") {
       try {
-        await ensureModel(m.idbKey, m.fsPath);
+        await ensureModel(m.idbKey, m.fsPath, m.nCtx, m.nBatch);
         post({ type: "init_ok" });
       } catch (e) {
         initDone = false;
@@ -431,27 +524,14 @@ async function handleMessage(ev) {
       return;
     }
 
-    if (m.type === "generate") {
-      if (currentRequestId != null) {
-        post({ type: "error", requestId: m.requestId, error: "Generation already in progress" });
-        post({ type: "done", requestId: m.requestId });
-        return;
-      }
-
-      currentRequestId = m.requestId;
-      Module.ccall("llamatik_llama_generate_stream", null, ["string"], [m.prompt]);
+    if (m.type === "generate" || m.type === "generate_continue" || m.type === "generate_chat" || m.type === "generate_json") {
+      const kind = { generate: "generate", generate_continue: "continue", generate_chat: "chat", generate_json: "json" }[m.type];
+      await runGeneration(m, kind);
       return;
     }
 
-    if (m.type === "generate_continue") {
-      if (currentRequestId != null) {
-        post({ type: "error", requestId: m.requestId, error: "Generation already in progress" });
-        post({ type: "done", requestId: m.requestId });
-        return;
-      }
-
-      currentRequestId = m.requestId;
-      Module.ccall("llamatik_llama_generate_continue_stream", null, ["string"], [m.prompt]);
+    if (m.type === "session_stream") {
+      await runGeneration(m, "session");
       return;
     }
 
