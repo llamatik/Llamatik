@@ -160,7 +160,8 @@ Designed for **privacy-first**, **offline-capable**, and **cross-platform** AI a
 - ✅ **Schema-constrained JSON generation**
 - ✅ Embeddings for vector search & RAG
 - ✅ Configurable context length, threads, mmap, Flash Attention, batch size
-- ✅ KV cache session save / load / continue
+- ✅ KV cache session save / load / continue (on WASM too, stored in IndexedDB)
+- ✅ **Per-chat KV cache in the app** — each chat keeps its own saved cache, with a Settings switch and a clear button
 - ✅ **Concurrent sessions** — multiple independent inference contexts via `LlamaSession`
 - ✅ **Context window management** — `LlamaSession.discard` plus `SessionContextWindow` and `ManagedChatSession` evict old turns instead of re-reading the whole history
 - ✅ Model metadata introspection (`getModelFinetuneType` — base vs instruction-tuned)
@@ -452,7 +453,7 @@ expect object LlamaBridge {
     fun generateContinueStream(prompt: String, callback: GenStream) // streaming equivalent of generateContinue
 
     // Concurrent sessions — each session owns an isolated KV cache; model weights are shared
-    fun createSession(name: String = ""): LlamaSession? // null on WASM (not supported)
+    fun createSession(name: String = ""): LlamaSession? // on WASM sessions are serialized on one worker
 
     // Generation parameters (applied on next generate call)
     fun updateGenerateParams(
@@ -505,12 +506,14 @@ All sampling and hardware parameters are set via `updateGenerateParams`. Paramet
 | `topP` | `0.95` | Nucleus sampling: keep tokens covering this probability mass |
 | `topK` | `40` | Only sample from the top-K most likely tokens |
 | `repeatPenalty` | `1.1` | Penalty multiplier for recently generated tokens |
-| `contextLength` | `4096` | KV cache window size in tokens *(reload required)* |
+| `contextLength` | `4096` | KV cache window size in tokens *(reload required; on WASM it reloads the model on the next request)* |
 | `numThreads` | `4` | CPU threads used for inference *(reload required)* |
 | `useMmap` | `true` | Memory-map model weights instead of loading into RAM *(reload required)* |
 | `flashAttention` | `false` | Enable Flash Attention for faster, more memory-efficient attention *(reload required)* |
 | `batchSize` | `512` | Token batch size for prompt processing — larger = faster prefill, more RAM *(reload required)* |
 | `gpuLayers` | `0` | Transformer layers to offload to GPU. `0` = CPU only, `-1` = all layers (Metal / CUDA), `N` = exactly N layers *(reload required, ignored on WASM)* |
+
+On WASM the sampling parameters (`temperature`, `maxTokens`, `topP`, `topK`, `repeatPenalty`) apply to every request; `numThreads`, `useMmap`, `flashAttention` and `gpuLayers` have no effect in the browser.
 
 ### KV Cache Sessions
 
@@ -544,7 +547,9 @@ LlamaBridge.generateContinueStream("What about multiplatform support?", object :
 })
 ```
 
-Falls back to a fresh `generateStream` when no session is active, so it is safe to use for every turn regardless of whether a session has been loaded.
+Falls back to a fresh `generateStream` when no session is active, so it is safe to use for every turn regardless of whether a session has been loaded. This works the same on WASM, where `sessionSave`/`sessionLoad` take a key instead of a path (the state is kept in IndexedDB) and only queue the request in the worker.
+
+**One cache per chat** — a chat app can save the cache after each reply under a file named after the chat and `sessionLoad` it when the chat is reopened. A saved state only loads into the same model and context settings, and editing earlier messages just means the shared prefix is reused and the rest re-decoded. The Llamatik app does this, with a **Remember chats** switch and a **Clear saved chat memory** button in Settings.
 
 ### Concurrent Sessions
 
@@ -570,7 +575,7 @@ sessionA.close()
 sessionB.close()
 ```
 
-`createSession()` returns `null` on WASM (concurrent sessions are not supported in the single-threaded WebAssembly environment — use `LlamaBridge.generateStream()` there instead).
+On WASM, sessions have isolated KV caches but share one worker thread, so their requests run one at a time and `stream` does not block (`cancel()` stops the running reply). See the docs for [`LlamaSession` on WASM](https://docs.llamatik.com).
 
 ### Keeping a chat inside the context window
 

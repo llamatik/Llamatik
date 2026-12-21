@@ -27,6 +27,7 @@ import com.llamatik.app.feature.chatbot.repositories.HuggingFaceResolver
 import com.llamatik.app.feature.chatbot.repositories.PersistedAuthor
 import com.llamatik.app.feature.chatbot.repositories.PersistedChatMessage
 import com.llamatik.app.feature.chatbot.usecases.GetModelsUseCase
+import com.llamatik.app.feature.chatbot.utils.ChatKvStore
 import com.llamatik.app.feature.chatbot.utils.ChatMessage
 import com.llamatik.app.feature.chatbot.utils.ChatRunner
 import com.llamatik.app.feature.chatbot.utils.Gemma3
@@ -37,6 +38,7 @@ import com.llamatik.app.feature.chatbot.utils.VectorStoreItem
 import com.llamatik.app.feature.chatbot.utils.chunkText
 import com.llamatik.app.feature.chatbot.utils.cosineD
 import com.llamatik.app.feature.chatbot.utils.retrieveContext
+import com.llamatik.app.feature.debugmenu.repositories.KV_CACHE_ENABLED_KEY
 import com.llamatik.app.feature.news.NewsFeedDetailScreen
 import com.llamatik.app.feature.news.NewsFeedScreen
 import com.llamatik.app.feature.news.repositories.FeedItem
@@ -233,6 +235,13 @@ class ChatBotViewModel(
      */
     @Volatile
     private var kvCacheValid: Boolean = false
+
+    /**
+     * Chat whose conversation the live KV cache holds, set when its state was saved or restored. Lets
+     * reopening that chat skip a reload. Cleared whenever another generation changes the cache.
+     */
+    @Volatile
+    private var kvOwnerChatId: String? = null
 
     @Volatile
     private var started = false
@@ -2486,6 +2495,7 @@ class ChatBotViewModel(
             _sideEffects.trySend(ChatBotSideEffects.OnMessageLoading)
             _sideEffects.trySend(ChatBotSideEffects.ScrollToBottom)
             _state.value = _state.value.copy(isGenerating = true)
+            kvOwnerChatId = null
 
             withContext(AppDispatchersIO) {
                 try {
@@ -2641,6 +2651,7 @@ class ChatBotViewModel(
             _sideEffects.trySend(ChatBotSideEffects.OnMessageLoading)
             _sideEffects.trySend(ChatBotSideEffects.ScrollToBottom)
             _state.value = _state.value.copy(isGenerating = true)
+            kvOwnerChatId = null
 
             withContext(AppDispatchersIO) {
                 try {
@@ -2864,6 +2875,8 @@ class ChatBotViewModel(
                                 _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
                             }
                         )
+                        // Native streaming blocks until the reply is complete, so the cache is final here.
+                        if (completed && kvCacheValid && !needsReload) saveChatKv()
                         if (needsReload) {
                             reloadAttempted = true
                             keepKv = false
@@ -3148,12 +3161,39 @@ class ChatBotViewModel(
         _state.value = _state.value.copy(isTemporaryChat = !_state.value.isTemporaryChat)
     }
 
+    private fun kvFingerprint(): String {
+        val settings = _state.value.generateSettings
+        return ChatKvStore.fingerprint(
+            _state.value.selectedGenerateModelName,
+            settings.contextLength,
+            settings.flashAttention
+        )
+    }
+
+    private fun isKvCacheEnabled(): Boolean = settings.getBoolean(KV_CACHE_ENABLED_KEY, true)
+
+    /** Saves the live KV cache as the current chat's state, so reopening the chat can continue from it. */
+    private suspend fun saveChatKv() {
+        val id = currentChatId ?: return
+        if (_state.value.isTemporaryChat || !_state.value.isGenerateModelLoaded || !isKvCacheEnabled()) return
+        if (ChatKvStore.save(id, kvFingerprint())) kvOwnerChatId = id
+    }
+
     fun onLoadChatSession(chatId: String) {
         screenModelScope.launch(AppDispatchersIO) {
             val session = chatHistoryRepository.getSession(chatId) ?: return@launch
             stopGeneration("load_chat_session")
             currentChatId = chatId
-            kvCacheValid = false
+            // Reopening the chat that is already in the cache needs no reload; any other chat does.
+            val alreadyLoaded = kvCacheValid && kvOwnerChatId == chatId
+            if (!alreadyLoaded) {
+                kvCacheValid = false
+                kvOwnerChatId = null
+                if (isKvCacheEnabled() && _state.value.isGenerateModelLoaded && ChatKvStore.restore(chatId, kvFingerprint())) {
+                    kvCacheValid = true
+                    kvOwnerChatId = chatId
+                }
+            }
 
             val restored = session.messages.map {
                 ChatUiModel.Message(
@@ -3170,6 +3210,8 @@ class ChatBotViewModel(
     fun onDeleteChatSession(chatId: String) {
         screenModelScope.launch(AppDispatchersIO) {
             chatHistoryRepository.delete(chatId)
+            ChatKvStore.delete(chatId)
+            if (kvOwnerChatId == chatId) kvOwnerChatId = null
             if (currentChatId == chatId) {
                 currentChatId = null
                 kvCacheValid = false
@@ -3372,7 +3414,10 @@ class ChatBotViewModel(
     }
 
     private suspend fun refreshSessions() {
-        _state.value = _state.value.copy(chatSessions = chatHistoryRepository.getSummaries())
+        val summaries = chatHistoryRepository.getSummaries()
+        _state.value = _state.value.copy(chatSessions = summaries)
+        // Chats dropped by the history limit leave their saved KV cache behind; remove it here.
+        ChatKvStore.prune(summaries.map { it.id })
     }
 
     private fun toPersistedMessages(messages: List<ChatUiModel.Message>): List<PersistedChatMessage> {

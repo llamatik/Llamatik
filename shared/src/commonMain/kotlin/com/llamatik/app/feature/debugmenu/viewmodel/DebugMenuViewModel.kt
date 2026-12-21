@@ -1,7 +1,9 @@
 package com.llamatik.app.feature.debugmenu.viewmodel
 
 import cafe.adriel.voyager.core.model.ScreenModel
+import cafe.adriel.voyager.core.model.screenModelScope
 import com.llamatik.app.feature.agent.AgentFeatureFlags
+import com.llamatik.app.feature.chatbot.utils.ChatKvStore
 import com.llamatik.app.feature.debugmenu.repositories.GlobalAppSettingsRepository
 import com.llamatik.app.localization.AvailableLanguages
 import com.llamatik.app.platform.Environment
@@ -12,6 +14,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 
 class DebugMenuViewModel(
     private val globalAppSettingsRepository: GlobalAppSettingsRepository,
@@ -30,6 +33,7 @@ class DebugMenuViewModel(
             braveApiKey = webSearchSettings.braveApiKey,
             searxngUrl = webSearchSettings.searxngUrl,
             readResultPages = webSearchSettings.readResultPages,
+            kvCacheEnabled = globalAppSettingsRepository.isKvCacheEnabled(),
         )
     )
     val state = _state.asStateFlow()
@@ -54,6 +58,22 @@ class DebugMenuViewModel(
     fun onAgentEnabledChanged(enabled: Boolean) {
         _state.value = _state.value.copy(isAgentEnabled = enabled)
         agentFeatureFlags.setAgentEnabled(enabled)
+    }
+
+    fun onKvCacheEnabledChanged(enabled: Boolean) {
+        globalAppSettingsRepository.setKvCacheEnabled(enabled)
+        _state.value = _state.value.copy(kvCacheEnabled = enabled, kvCacheCleared = false)
+        // Turning it off also removes what was saved, so nothing is left on the device.
+        if (!enabled) clearKvCache()
+    }
+
+    fun onClearKvCache() = clearKvCache()
+
+    private fun clearKvCache() {
+        screenModelScope.launch {
+            ChatKvStore.clearAll()
+            _state.value = _state.value.copy(kvCacheCleared = true)
+        }
     }
 
     fun onWebSearchEnabledChanged(enabled: Boolean) {
@@ -94,6 +114,9 @@ data class DebugMenuState(
     val braveApiKey: String = "",
     val searxngUrl: String = "",
     val readResultPages: Boolean = true,
+    val kvCacheEnabled: Boolean = true,
+    /** The saved caches were just cleared; shown as confirmation until the setting changes. */
+    val kvCacheCleared: Boolean = false,
 )
 
 sealed class DebugMenuSideEffects {

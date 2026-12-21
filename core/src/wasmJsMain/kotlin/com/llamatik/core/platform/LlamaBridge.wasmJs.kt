@@ -96,8 +96,28 @@ actual object LlamaBridge {
         return true
     }
 
-    actual fun sessionSave(path: String): Boolean = false
-    actual fun sessionLoad(path: String): Boolean = false
+    /**
+     * Saves the KV state to IndexedDB under [path], which is only a key here, not a file path.
+     * The worker does the work, so the result is "queued", not "stored": it returns `false` only when
+     * no model is ready. Requests are ordered, so a [generateContinueStream] issued right after
+     * [sessionLoad] runs on the restored state, and a failed restore leaves an empty context.
+     * Needs a `llamatik_wasm` build that exports the state functions. Older builds fail in the worker.
+     */
+    actual fun sessionSave(path: String): Boolean = queueStateRequest("state_save", path)
+
+    /** See [sessionSave]. */
+    actual fun sessionLoad(path: String): Boolean {
+        val queued = queueStateRequest("state_load", path)
+        if (queued) hasSession.store(true)
+        return queued
+    }
+
+    private fun queueStateRequest(type: String, key: String): Boolean {
+        if (!modelReady.load() || key.isBlank()) return false
+        val (idbKey, fsPath) = modelKeys() ?: return false
+        workerRequest(idbKey = idbKey, fsPath = fsPath, type = type, prompt = key)
+        return true
+    }
 
     actual fun generateWithContext(systemPrompt: String, contextBlock: String, userPrompt: String): String =
         generate("$systemPrompt\n\n$contextBlock\n\n$userPrompt")
@@ -124,9 +144,8 @@ actual object LlamaBridge {
             return
         }
 
-        // Always pass the full prompt — WASM rebuilds the full conversation each turn
-        // because applyChatTemplate returns null. generate_continue would corrupt the
-        // KV cache by appending a full prompt on top of a prior turn's context.
+        // Starts from an empty context: always pass the full prompt. To reuse the KV cache across turns,
+        // use generateContinueStream, which also takes the full prompt and decodes only what changed.
         wasmScope.launch {
             workerRequest(
                 idbKey = idbKey,
@@ -143,37 +162,49 @@ actual object LlamaBridge {
         }
     }
 
-    private fun buildChatPrompt(systemPrompt: String, contextBlock: String, userPrompt: String): String {
-        val userTurn = buildString {
-            if (contextBlock.isNotBlank()) {
-                append("CONTEXT:\n")
-                append(contextBlock.trim())
-                append("\n\nQUESTION:\n")
-            }
-            append(userPrompt.trim())
+    /** Streams one reply from the worker; [type] and [extra] select what it generates (see the worker). */
+    private fun streamRequest(type: String, prompt: String, extra: String, callback: GenStream) {
+        if (!modelReady.load()) {
+            callback.onError("Web/WASM: model is still loading…")
+            return
         }
-        return buildString {
-            if (systemPrompt.isNotBlank()) {
-                append("<start_of_turn>system\n")
-                append(systemPrompt.trim())
-                append("\n<end_of_turn>\n")
-            }
-            append("<start_of_turn>user\n")
-            append(userTurn)
-            append("\n<end_of_turn>\n")
-            append("<start_of_turn>assistant\n")
+        val idbKey = lastIdbKey
+        val fsPath = lastFsPath
+        if (idbKey == null || fsPath == null) {
+            callback.onError("Web/WASM: model path not set (initGenerateModel not called?)")
+            return
+        }
+        wasmScope.launch {
+            workerRequest(
+                idbKey = idbKey,
+                fsPath = fsPath,
+                type = type,
+                prompt = prompt,
+                extra = extra,
+                onDelta = { callback.onDelta(it) },
+                onDone = {
+                    hasSession.store(true)
+                    callback.onComplete()
+                },
+                onErr = { callback.onError(it) }
+            )
         }
     }
+
+    private fun chatExtra(system: String, context: String, user: String, json: Boolean, schema: String?): String =
+        "{\"system\":${jsonString(system)},\"context\":${jsonString(context)},\"user\":${jsonString(user)}," +
+            "\"json\":$json,\"schema\":${jsonString(schema.orEmpty())}}"
 
     actual fun generateStreamWithContext(
         systemPrompt: String,
         contextBlock: String,
         userPrompt: String,
         callback: GenStream
-    ) = generateStream(buildChatPrompt(systemPrompt, contextBlock, userPrompt), callback)
+    ) = streamRequest("generate_chat", "", chatExtra(systemPrompt, contextBlock, userPrompt, false, null), callback)
 
+    /** The reply is valid JSON. A [jsonSchema] is given to the model as text but, unlike native, not enforced. */
     actual fun generateJsonStream(prompt: String, jsonSchema: String?, callback: GenStream) =
-        generateStream(prompt, callback)
+        streamRequest("generate_json", prompt, "{\"schema\":${jsonString(jsonSchema.orEmpty())}}", callback)
 
     actual fun generateJsonStreamWithContext(
         systemPrompt: String,
@@ -181,7 +212,7 @@ actual object LlamaBridge {
         userPrompt: String,
         jsonSchema: String?,
         callback: GenStream
-    ) = generateStreamWithContext(systemPrompt, contextBlock, userPrompt, callback)
+    ) = streamRequest("generate_chat", "", chatExtra(systemPrompt, contextBlock, userPrompt, true, jsonSchema), callback)
 
     actual fun generateWithContextStream(
         system: String,
@@ -190,34 +221,14 @@ actual object LlamaBridge {
         onDelta: (String) -> Unit,
         onDone: () -> Unit,
         onError: (String) -> Unit
-    ) {
-        if (!modelReady.load()) {
-            onError("Web/WASM: model is still loading…")
-            return
+    ) = streamRequest(
+        "generate_chat", "", chatExtra(system, context, user, false, null),
+        object : GenStream {
+            override fun onDelta(text: String) = onDelta(text)
+            override fun onComplete() = onDone()
+            override fun onError(message: String) = onError(message)
         }
-
-        val idbKey = lastIdbKey
-        val fsPath = lastFsPath
-        if (idbKey == null || fsPath == null) {
-            onError("Web/WASM: model path not set (initGenerateModel not called?)")
-            return
-        }
-
-        wasmScope.launch {
-            workerRequest(
-                idbKey = idbKey,
-                fsPath = fsPath,
-                type = "generate",
-                prompt = buildChatPrompt(system, context, user),
-                onDelta = onDelta,
-                onDone = {
-                    hasSession.store(true)
-                    onDone()
-                },
-                onErr = onError
-            )
-        }
-    }
+    )
 
     actual fun getModelFinetuneType(): String? = null
     actual fun getModelChatTemplate(): String? = null
@@ -255,11 +266,17 @@ actual object LlamaBridge {
         hasSession.store(false)
     }
 
-    actual fun nativeCancelGenerate() {}
+    /** Asks the worker to stop the reply being generated. The text produced so far stays in the cache. */
+    actual fun nativeCancelGenerate() = postWorkerCancel()
 
     actual fun initMtp(modelPath: String, draftLen: Int): Boolean = false
     actual fun shutdownMtp() {}
 
+    /**
+     * Sampling settings travel with every request. The context size and batch are applied when the model is
+     * (re)loaded: changing them makes the next request reload it. Threads, mmap, flash attention and GPU layers
+     * do not apply in the browser build.
+     */
     actual fun updateGenerateParams(
         temperature: Float,
         maxTokens: Int,
@@ -272,7 +289,10 @@ actual object LlamaBridge {
         flashAttention: Boolean,
         batchSize: Int,
         gpuLayers: Int,
-    ) {}
+    ) = storeGenParams(
+        temperature, maxTokens, topP, topK, repeatPenalty,
+        contextLength.coerceIn(256, 16384), batchSize.coerceIn(32, 2048)
+    )
 
     private fun sanitizeName(input: String): String =
         input.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -283,7 +303,7 @@ actual object LlamaBridge {
 
 @JsFun(
     """
-    (idbKey, fsPath, type, sessionId, prompt, keep, count, onDelta, onDone, onErr, onInfo) => {
+    (idbKey, fsPath, type, sessionId, prompt, keep, count, extra, onDelta, onDone, onErr, onInfo) => {
       const RAW_WORKER_URL = "/kotlin/llamatik_wasm/llamatik_worker.mjs";
       const WORKER_URL = new URL(RAW_WORKER_URL, self.location.href).toString();
 
@@ -399,9 +419,13 @@ actual object LlamaBridge {
 
         const w = globalThis.__llamatikGenWorker;
         const requestId = globalThis.__llamatikGenReqId++;
-        const initKey = idbKey + "|" + fsPath;
+        const cfg = globalThis.__llamatikGenCfg || { nCtx: 4096, nBatch: 256 };
+        const initKey = idbKey + "|" + fsPath + "|" + cfg.nCtx + "|" + cfg.nBatch;
 
         globalThis.__llamatikGenCallbacks.set(requestId, { onDelta, onDone, onErr, onInfo });
+
+        let more = {};
+        try { more = extra ? JSON.parse(extra) : {}; } catch (_) {}
 
         const payload = {
           type,
@@ -411,7 +435,9 @@ actual object LlamaBridge {
           prompt,
           sessionId,
           keep,
-          count
+          count,
+          params: globalThis.__llamatikGenParams || null,
+          ...more
         };
 
         const needsInit =
@@ -425,7 +451,7 @@ actual object LlamaBridge {
           if (!globalThis.__llamatikGenInitSent || globalThis.__llamatikGenInitKey !== initKey) {
             globalThis.__llamatikGenInitSent = true;
             globalThis.__llamatikGenInitKey = initKey;
-            w.postMessage({ type: "init", idbKey, fsPath });
+            w.postMessage({ type: "init", idbKey, fsPath, nCtx: cfg.nCtx, nBatch: cfg.nBatch });
           }
         } else {
           w.postMessage(payload);
@@ -442,6 +468,7 @@ private external fun runGenerateStreamWorker(
     prompt: String,
     keep: Int,
     count: Int,
+    extra: String,
     onDelta: (String) -> Unit,
     onDone: () -> Unit,
     onErr: (String) -> Unit,
@@ -477,7 +504,8 @@ private external fun runGenerateStreamWorker(
         }
 
         const w = globalThis.__llamatikGenWorker;
-        const initKey = idbKey + "|" + fsPath;
+        const cfg = globalThis.__llamatikGenCfg || { nCtx: 4096, nBatch: 256 };
+        const initKey = idbKey + "|" + fsPath + "|" + cfg.nCtx + "|" + cfg.nBatch;
 
         if (!globalThis.__llamatikGenWorkerReady || globalThis.__llamatikGenInitKey !== initKey) {
           onErr("Worker model not initialized");
@@ -521,12 +549,56 @@ internal fun workerRequest(
     prompt: String = "",
     keep: Int = 0,
     count: Int = 0,
+    extra: String = "",
     onDelta: (String) -> Unit = {},
     onDone: () -> Unit = {},
     onErr: (String) -> Unit = {},
     onInfo: (String) -> Unit = {}
 ) = runGenerateStreamWorker(
-    idbKey, fsPath, type, sessionId, prompt, keep, count, onDelta, onDone, onErr, onInfo
+    idbKey, fsPath, type, sessionId, prompt, keep, count, extra, onDelta, onDone, onErr, onInfo
 )
 
+/** Quotes [s] as a JSON string, for the `extra` payload that is merged into a worker request. */
+internal fun jsonString(s: String): String = buildString {
+    append('"')
+    for (c in s) when {
+        c == '"' -> append("\\\"")
+        c == '\\' -> append("\\\\")
+        c == '\n' -> append("\\n")
+        c == '\r' -> append("\\r")
+        c == '\t' -> append("\\t")
+        c < ' ' -> append("\\u").append(c.code.toString(16).padStart(4, '0'))
+        else -> append(c)
+    }
+    append('"')
+}
+
 private var nextSessionId = 1
+
+@JsFun(
+    """
+    (temperature, maxTokens, topP, topK, repeatPenalty, nCtx, nBatch) => {
+      globalThis.__llamatikGenParams = { temperature, maxTokens, topP, topK, repeatPenalty };
+      globalThis.__llamatikGenCfg = { nCtx, nBatch };
+    }
+    """
+)
+private external fun storeGenParams(
+    temperature: Float,
+    maxTokens: Int,
+    topP: Float,
+    topK: Int,
+    repeatPenalty: Float,
+    nCtx: Int,
+    nBatch: Int
+)
+
+@JsFun(
+    """
+    () => {
+      const w = globalThis.__llamatikGenWorker;
+      if (w) w.postMessage({ type: "cancel" });
+    }
+    """
+)
+private external fun postWorkerCancel()

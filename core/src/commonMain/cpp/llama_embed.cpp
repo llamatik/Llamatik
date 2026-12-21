@@ -1356,15 +1356,27 @@ bool llama_generate_session_reset(void) {
     return true;
 }
 
+// Lets a generation that was just cancelled finish before its state is read or replaced. Skipped on a
+// thread that is itself inside a generation (a stream callback), which would otherwise wait for itself.
+static void wait_for_generation_idle() {
+    if (GenRunGuard::depth > 0) return;
+    std::unique_lock<std::mutex> lk(g_gen_run_mutex);
+    g_gen_run_cv.wait(lk, [] { return g_gen_active == 0; });
+}
+
 bool llama_generate_session_save(const char *path_session) {
     if (!gen_ctx || !path_session) return false;
+    wait_for_generation_idle();
+    // Only tokens that have a KV cell are saved: a reply cut off at max_tokens leaves its last token in
+    // the list without having decoded it, and restoring that would misalign every later position.
+    const size_t n_tokens = std::min(gen_session_tokens.size(), (size_t) std::max(0, gen_n_past));
     return llama_state_save_file(gen_ctx, path_session,
-            gen_session_tokens.empty() ? nullptr : gen_session_tokens.data(),
-            gen_session_tokens.size());
+            n_tokens == 0 ? nullptr : gen_session_tokens.data(), n_tokens);
 }
 
 bool llama_generate_session_load(const char *path_session) {
     if (!gen_ctx || !path_session) return false;
+    wait_for_generation_idle();
     const int cap = std::max(1, (int)llama_n_ctx(gen_ctx));
     gen_session_tokens.resize(cap);
     size_t n_loaded = 0;

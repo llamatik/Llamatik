@@ -399,6 +399,10 @@ interface Localization {
     fun hfImportFiles(count: Int): String = "$count files"
 
     // Agent web search (opt-in). English defaults; translations override.
+    val kvCacheTitle: String get() = "Remember chats"
+    val kvCacheDescription: String get() = "Keeps each chat's model memory on this device, so reopening a chat continues instantly instead of re-reading it."
+    val kvCacheClear: String get() = "Clear saved chat memory"
+    val kvCacheCleared: String get() = "Saved chat memory cleared"
     val webSearchTitle: String get() = "Web search"
     val webSearchDescription: String get() = "Lets the assistant search the internet and read web pages. Search text is sent to the search engine."
     val webSearchEngine: String get() = "Search engine"
