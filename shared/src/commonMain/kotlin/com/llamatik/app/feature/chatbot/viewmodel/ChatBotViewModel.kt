@@ -104,6 +104,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.TimeZone
@@ -458,7 +459,9 @@ class ChatBotViewModel(
                 _state.value = _state.value.copy(isEmbedModelLoaded = true)
             }
             generatorFilePath?.let {
-                LlamaBridge.initGenerateModel(generatorFilePath)
+                // A recreated ViewModel (e.g. back from settings) must not reload a model that is
+                // already live: the reload cancels any prompt sent in the meantime.
+                loadGeneratorOnce(generatorFilePath)
                 _state.value = _state.value.copy(isGenerateModelLoaded = true)
             }
 
@@ -611,7 +614,7 @@ class ChatBotViewModel(
                         val path = resolveAndMigratePath(model) ?: continue
 
                         Logger.d("LlamaVM - Init Generate Model: ${model.name} at $path")
-                        val isLoaded = LlamaBridge.initGenerateModel(path)
+                        val isLoaded = loadGeneratorOnce(path)
                         if (isLoaded) {
                             getModelsUseCase.saveLastGenerateModelName(model.name)
                             _state.value =
@@ -701,7 +704,7 @@ class ChatBotViewModel(
                         } else if (!_state.value.isGenerateModelLoaded && !_state.value.isGenerating) {
                             val path = resolveAndMigratePath(validModel) ?: return@onSuccess
                             _state.value = _state.value.copy(isGenerateModelLoading = true)
-                            val isLoaded = LlamaBridge.initGenerateModel(path)
+                            val isLoaded = loadGeneratorOnce(path)
                             if (isLoaded) {
                                 getModelsUseCase.saveLastGenerateModelName(validModel.name)
                                 _state.value = _state.value.copy(
@@ -935,6 +938,7 @@ class ChatBotViewModel(
                 Logger.d("LlamaVM - initGenerateModel $path")
                 kvCacheValid = false
                 val isLoaded = LlamaBridge.initGenerateModel(path)
+                startedGeneratorPath = if (isLoaded) path else null
                 if (isLoaded) {
                     getModelsUseCase.saveLastGenerateModelName(model.name)
                     _state.value = _state.value.copy(
@@ -2313,6 +2317,7 @@ class ChatBotViewModel(
         var remaining = 0
         liveInstances.update { (it - 1).coerceAtLeast(0).also { n -> remaining = n } }
         if (remaining == 0) {
+            startedGeneratorPath = null
             LlamaBridge.shutdown()
         } else {
             Logger.d("LlamaVM - onDispose: $remaining other instance(s) alive, keeping the native model loaded")
@@ -2772,10 +2777,16 @@ class ChatBotViewModel(
                     val shouldContinueKv = kvCacheValid
                     kvCacheValid = false
 
+                    // The native model may have been freed by another screen closing; reload it once and retry.
+                    var needsReload = false
+                    var reloadAttempted = false
+                    var keepKv = shouldContinueKv
                     try {
+                      do {
+                        needsReload = false
                         ChatRunner.stream(
                             session = null,
-                            continueKvCache = shouldContinueKv,
+                            continueKvCache = keepKv,
                             system = currentSystemPrompt(),
                             contexts = emptyList(),
                             messages = chatHistory,
@@ -2839,6 +2850,10 @@ class ChatBotViewModel(
                             onError = { err ->
                                 if (activeRequestId != requestId) return@stream
                                 kvCacheValid = false
+                                if (!reloadAttempted && err.contains("generator not ready", ignoreCase = true)) {
+                                    needsReload = true
+                                    return@stream
+                                }
                                 _conversation.value = _conversation.value.dropLast(1) +
                                         ChatUiModel.Message(
                                             "${localization.thereIsAProblemWithAI}: $err",
@@ -2849,6 +2864,22 @@ class ChatBotViewModel(
                                 _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
                             }
                         )
+                        if (needsReload) {
+                            reloadAttempted = true
+                            keepKv = false
+                            if (!reloadGenerateModel()) {
+                                _conversation.value = _conversation.value.dropLast(1) +
+                                        ChatUiModel.Message(
+                                            "${localization.thereIsAProblemWithAI}: generator not ready",
+                                            ChatUiModel.Author.bot
+                                        )
+                                activeRequestId = null
+                                _state.value = _state.value.copy(isGenerating = false)
+                                _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
+                                needsReload = false
+                            }
+                        }
+                      } while (needsReload)
                     } finally {
                         activeSession = null
                         persistCurrentConversationIfNeeded()
@@ -2904,6 +2935,14 @@ class ChatBotViewModel(
         runAgentTurn(userMessage, allowReloadRetry = false)
     }
 
+    /** Loads [path] unless that exact model is already live natively (a recreated ViewModel must not reload it). */
+    private suspend fun loadGeneratorOnce(path: String): Boolean = generatorLoadMutex.withLock {
+        if (startedGeneratorPath == path) return@withLock true
+        val loaded = LlamaBridge.initGenerateModel(path)
+        startedGeneratorPath = if (loaded) path else null
+        loaded
+    }
+
     /** Loads the selected (or first available) local generation model again. */
     private suspend fun reloadGenerateModel(): Boolean {
         val selected = _state.value.selectedGenerateModelName
@@ -2917,6 +2956,7 @@ class ChatBotViewModel(
         _state.value = _state.value.copy(isGenerateModelLoading = true)
         kvCacheValid = false
         val loaded = LlamaBridge.initGenerateModel(path)
+        startedGeneratorPath = if (loaded) path else null
         _state.value = _state.value.copy(
             selectedGenerateModelName = if (loaded) model.name else _state.value.selectedGenerateModelName,
             isGenerateModelLoaded = loaded,
@@ -3378,6 +3418,13 @@ class ChatBotViewModel(
          * when the last instance goes away, instead of whenever any one screen is closed.
          */
         val liveInstances = MutableStateFlow(0)
+
+        /** Path last loaded by [onStarted]; lets a recreated ViewModel skip a pointless reload. */
+        @kotlin.concurrent.Volatile
+        var startedGeneratorPath: String? = null
+
+        /** Serialises generator loads so concurrent ViewModels wait for the first one instead of reloading. */
+        private val generatorLoadMutex = kotlinx.coroutines.sync.Mutex()
     }
 }
 
