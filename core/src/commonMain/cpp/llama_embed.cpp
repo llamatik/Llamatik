@@ -18,6 +18,7 @@
 #include <system_error>
 #include <set>
 #include <mutex>
+#include <condition_variable>
 #include <unordered_map>
 #include <cinttypes>
 
@@ -662,7 +663,53 @@ void llama_embed_free(void) {
 // leave gen_ctx torn or null ("generator not ready"), or crash outright.
 static std::mutex g_gen_lifecycle_mutex;
 
+// Tracks generation calls running on gen_ctx, so a teardown waits for them instead of freeing the context
+// under a decode (that crashed inside ggml when the app unloaded the model mid-prompt).
+static std::mutex              g_gen_run_mutex;
+static std::condition_variable g_gen_run_cv;
+static int                     g_gen_active  = 0;
+static bool                    g_gen_closing = false;
+
+struct GenRunGuard {
+    // Nested calls (chat_stream -> stream) run on a thread that is already counted.
+    static thread_local int depth;
+    GenRunGuard() {
+        if (depth++ > 0) return;
+        std::unique_lock<std::mutex> lk(g_gen_run_mutex);
+        g_gen_run_cv.wait(lk, [] { return !g_gen_closing; });
+        ++g_gen_active;
+    }
+    ~GenRunGuard() {
+        if (--depth > 0) return;
+        std::lock_guard<std::mutex> lk(g_gen_run_mutex);
+        if (--g_gen_active == 0) g_gen_run_cv.notify_all();
+    }
+    GenRunGuard(const GenRunGuard &) = delete;
+    GenRunGuard &operator=(const GenRunGuard &) = delete;
+};
+thread_local int GenRunGuard::depth = 0;
+
+// Cancels and waits for running generations; new ones block until the returned lock is released.
+static std::unique_lock<std::mutex> gen_begin_teardown() {
+    std::unique_lock<std::mutex> lk(g_gen_run_mutex);
+    g_gen_closing = true;
+    g_cancel_requested.store(true, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> slk(g_sessions_mutex);
+        for (auto &kv : g_sessions) kv.second->cancel.store(true, std::memory_order_relaxed);
+    }
+    g_gen_run_cv.wait(lk, [] { return g_gen_active == 0; });
+    return lk;
+}
+
+static void gen_end_teardown(std::unique_lock<std::mutex> &lk) {
+    g_gen_closing = false;
+    lk.unlock();
+    g_gen_run_cv.notify_all();
+}
+
 static void free_generator_keep_backend() {
+    auto teardown = gen_begin_teardown();
     {
         std::lock_guard<std::mutex> lk(g_sessions_mutex);
         for (auto &kv : g_sessions) {
@@ -675,6 +722,7 @@ static void free_generator_keep_backend() {
     if (g_mtp_model) { llama_model_free(g_mtp_model); g_mtp_model = nullptr; }
     if (gen_ctx)     { llama_free(gen_ctx);           gen_ctx     = nullptr; }
     if (gen_model)   { llama_model_free(gen_model);   gen_model   = nullptr; }
+    gen_end_teardown(teardown);
 }
 
 bool llama_generate_init(const char *model_path) {
@@ -718,6 +766,7 @@ bool llama_generate_init(const char *model_path) {
 }
 
 char *llama_generate(const char *prompt) {
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -813,6 +862,7 @@ char *llama_generate_chat(const char *system_prompt,
 }
 
 char *llama_generate_json_schema(const char *prompt, const char *json_schema) {
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -902,6 +952,7 @@ void llama_generate_stream(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) {
         if (on_error) on_error("generator not ready", user);
         return;
@@ -1157,6 +1208,7 @@ static void llama_generate_json_schema_stream_impl(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) { if (on_error) on_error("generator not ready", user); return; }
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -1325,6 +1377,7 @@ bool llama_generate_session_load(const char *path_session) {
 }
 
 char *llama_generate_continue(const char *prompt) {
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
     if (!session_is_active()) return llama_generate(prompt);
 
@@ -1408,6 +1461,7 @@ void llama_generate_continue_stream(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) {
         if (on_error) on_error("generator not ready", user);
         return;
@@ -1589,6 +1643,7 @@ void llama_mtp_shutdown(void) {
 
 void llama_generate_free(void) {
     std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
+    auto teardown = gen_begin_teardown();
     {
         std::lock_guard<std::mutex> lk(g_sessions_mutex);
         for (auto &kv : g_sessions) {
@@ -1604,6 +1659,7 @@ void llama_generate_free(void) {
     gen_ctx   = nullptr;
     gen_model = nullptr;
     session_clear_state_only();
+    gen_end_teardown(teardown);
     if (!ctx && !model && g_backend_inited) { llama_backend_free(); g_backend_inited = false; }
 }
 
@@ -1703,6 +1759,7 @@ void llama_session_stream(int64_t handle,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    GenRunGuard run_guard;
     EmbedSessionState *ss = session_get(handle);
     if (!ss || !ss->ctx || !gen_model || !prompt) {
         if (on_error) on_error("session not valid", user);
