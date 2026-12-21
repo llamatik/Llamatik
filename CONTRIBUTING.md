@@ -48,6 +48,8 @@ LLAMATIK_CMAKE_ARGS="-DGGML_CUDA=ON" ./gradlew :core:build
 
 The WASM build does not receive these flags since GPU backends do not apply to the Emscripten target.
 
+The WASM engine (`llamatik_wasm.mjs` / `.wasm`) is a build output: it is git-ignored and built by `./gradlew :core:copyLlamatikWasmToResources` (needs Emscripten). `llamatik_worker.mjs` is source and lives in `core`; `composeApp` copies it on every build, so edit it only there. After changing `llamatik_wasm_api.cpp` or the worker, rebuild the engine so the two stay a matched pair.
+
 ### Excluding Whisper and Stable Diffusion
 
 whisper.cpp and stable-diffusion.cpp are built by default. Pass `-Pllamatik.whisper=false` and/or `-Pllamatik.stableDiffusion=false` (or set `LLAMATIK_WHISPER=false` / `LLAMATIK_STABLE_DIFFUSION=false`) to leave them out:
