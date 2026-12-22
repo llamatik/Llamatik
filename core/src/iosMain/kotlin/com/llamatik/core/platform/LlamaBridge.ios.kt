@@ -27,6 +27,10 @@ import com.llamatik.core.platform.llama.llama_generate_set_params
 import com.llamatik.core.platform.llama.llama_generate_stream
 import com.llamatik.core.platform.llama.llama_get_model_chat_template
 import com.llamatik.core.platform.llama.llama_get_model_finetune_type
+import com.llamatik.core.platform.llama.llama_lora_clear
+import com.llamatik.core.platform.llama.llama_lora_load
+import com.llamatik.core.platform.llama.llama_lora_set_scale
+import com.llamatik.core.platform.llama.llama_lora_unload
 import com.llamatik.core.platform.llama.llama_mtp_init
 import com.llamatik.core.platform.llama.llama_mtp_shutdown
 import com.llamatik.core.platform.llama.llama_session_create
