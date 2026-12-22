@@ -1151,27 +1151,33 @@ EMSCRIPTEN_KEEPALIVE
 int llamatik_vlm_init(const char * model_path, const char * mmproj_path) {
     if (!model_path || !*model_path || !mmproj_path || !*mmproj_path) return 0;
 
-    destroy_vlm_runtime();
     llama_backend_init();
 
+    // Load the new model, context and mtmd context into locals and free the current ones only once all
+    // three are ready, so a failed init keeps the model that was working.
     llama_model_params mparams = llama_model_default_params();
     mparams.n_gpu_layers = 0;
-    g_vlm_model = llama_model_load_from_file(model_path, mparams);
-    if (!g_vlm_model) return 0;
+    llama_model * new_model = llama_model_load_from_file(model_path, mparams);
+    if (!new_model) return 0;
 
     llama_context_params cparams = llama_context_default_params();
     cparams.n_ctx           = 8192;
     cparams.n_batch         = 256;
     cparams.n_ubatch        = 64;
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
-    g_vlm_ctx = llama_init_from_model(g_vlm_model, cparams);
-    if (!g_vlm_ctx) { destroy_vlm_runtime(); return 0; }
+    llama_context * new_ctx = llama_init_from_model(new_model, cparams);
+    if (!new_ctx) { llama_model_free(new_model); return 0; }
 
     mtmd_context_params mctx_params = mtmd_context_params_default();
     mctx_params.use_gpu = false;
     mctx_params.print_timings = false;
-    g_vlm_mtmd = mtmd_init_from_file(mmproj_path, g_vlm_model, mctx_params);
-    if (!g_vlm_mtmd) { destroy_vlm_runtime(); return 0; }
+    mtmd_context * new_mtmd = mtmd_init_from_file(mmproj_path, new_model, mctx_params);
+    if (!new_mtmd) { llama_free(new_ctx); llama_model_free(new_model); return 0; }
+
+    destroy_vlm_runtime();
+    g_vlm_model = new_model;
+    g_vlm_ctx   = new_ctx;
+    g_vlm_mtmd  = new_mtmd;
 
     g_vlm_cancel = false;
     return 1;
