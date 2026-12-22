@@ -1177,6 +1177,31 @@ int llamatik_vlm_init(const char * model_path, const char * mmproj_path) {
     return 1;
 }
 
+// Wraps the image marker and the user's prompt in the model's chat template, as a user turn followed
+// by the start of the assistant turn (same as build_vlm_prompt in the native bridges). Without the marker
+// mtmd_tokenize rejects the request, and without the template instruction-tuned vision models answer
+// with nothing or drift. Falls back to the marker plus bare text when the model has no template or
+// llama.cpp does not recognise it.
+static std::string build_vlm_prompt(const char * user_prompt) {
+    std::string content = mtmd_default_marker();
+    content += "\n";
+    content += (user_prompt && user_prompt[0] ? user_prompt : "Describe this image.");
+
+    const char * tmpl = g_vlm_model ? llama_model_chat_template(g_vlm_model, nullptr) : nullptr;
+    if (!tmpl) return content;
+
+    llama_chat_message msg{"user", content.c_str()};
+    std::string buf(content.size() * 2 + 512, '\0');
+    int32_t n = llama_chat_apply_template(tmpl, &msg, 1, true, buf.data(), (int32_t) buf.size());
+    if (n > (int32_t) buf.size()) {
+        buf.resize((size_t) n);
+        n = llama_chat_apply_template(tmpl, &msg, 1, true, buf.data(), (int32_t) buf.size());
+    }
+    if (n < 0) return content;
+    buf.resize((size_t) n);
+    return buf;
+}
+
 EMSCRIPTEN_KEEPALIVE
 void llamatik_vlm_analyze_stream(const uint8_t * image_bytes, int image_len, const char * prompt) {
     if (!g_vlm_ctx || !g_vlm_model || !g_vlm_mtmd) {
@@ -1201,8 +1226,9 @@ void llamatik_vlm_analyze_stream(const uint8_t * image_bytes, int image_len, con
     }
 
     mtmd_input_text txt{};
-    txt.text = prompt;
-    txt.text_len = std::strlen(prompt);
+    const std::string vlm_prompt = build_vlm_prompt(prompt);
+    txt.text = vlm_prompt.c_str();
+    txt.text_len = vlm_prompt.size();
     txt.add_special = true;
     txt.parse_special = true;
 
