@@ -6,6 +6,7 @@
 #include <limits>
 #include <algorithm>
 #include <unordered_map>
+#include <map>
 
 #include "llama.h"
 
@@ -45,6 +46,14 @@ struct WasmSession {
 };
 static std::unordered_map<int, WasmSession> g_sessions;
 
+// LoRA adapters, keyed by a handle the caller (the JS worker) picks so Kotlin can hand it out synchronously.
+// They belong to g_model and are freed with it, so a model reload only needs the bookkeeping dropped.
+struct WasmLora {
+    llama_adapter_lora * adapter = nullptr;
+    float scale = 1.0f;
+};
+static std::map<int, WasmLora> g_lora;
+
 static void free_all_sessions() {
     for (auto & kv : g_sessions) {
         if (kv.second.ctx) llama_free(kv.second.ctx);
@@ -54,6 +63,7 @@ static void free_all_sessions() {
 
 static void destroy_runtime() {
     free_all_sessions();
+    g_lora.clear();
     if (g_ctx) {
         llama_free(g_ctx);
         g_ctx = nullptr;
@@ -74,6 +84,35 @@ static void reset_session_state() {
     g_cur_pos = 0;
     g_session_has_prompt = false;
     g_tokens.clear();
+}
+
+// Applies the active adapter set (scale != 0) to [c].
+static void lora_apply_ctx(llama_context * c) {
+    if (!c) return;
+    std::vector<llama_adapter_lora *> adapters;
+    std::vector<float> scales;
+    for (const auto & kv : g_lora) {
+        if (kv.second.scale == 0.0f) continue;
+        adapters.push_back(kv.second.adapter);
+        scales.push_back(kv.second.scale);
+    }
+    llama_set_adapters_lora(c, adapters.empty() ? nullptr : adapters.data(), adapters.size(),
+                            scales.empty() ? nullptr : scales.data());
+}
+
+// Re-applies the adapter set to the main context and every session and drops their cached KV state,
+// which was computed with the previous weights. The worker never calls this during a generation.
+static void lora_apply_all_and_reset_kv() {
+    lora_apply_ctx(g_ctx);
+    reset_session_state();
+    for (auto & kv : g_sessions) {
+        WasmSession & ss = kv.second;
+        if (!ss.ctx) continue;
+        lora_apply_ctx(ss.ctx);
+        llama_memory_clear(llama_get_memory(ss.ctx), false);
+        ss.cur_pos = 0;
+        ss.has_prompt = false;
+    }
 }
 
 static int32_t tokenize_dynamic(
@@ -977,11 +1016,57 @@ int llamatik_session_create(int id) {
 
     llama_context * ctx = llama_init_from_model(g_model, cparams);
     if (!ctx) return 0;
+    lora_apply_ctx(ctx);
 
     WasmSession ss;
     ss.ctx = ctx;
     g_sessions[id] = ss;
     return 1;
+}
+
+// ---- LoRA adapters ----
+
+// Loads the adapter GGUF at [path] (a file in the Emscripten FS) under the caller's [id] and applies it.
+// Returns 1 on success; 0 if no model is loaded, [id] is taken, or the file is not an adapter for this model.
+EMSCRIPTEN_KEEPALIVE
+int llamatik_lora_load(const char * path, float scale, int id) {
+    if (!g_model || !g_ctx || !path || !*path || id <= 0 || g_lora.count(id)) return 0;
+    llama_adapter_lora * adapter = llama_adapter_lora_init(g_model, path);
+    if (!adapter) return 0;
+    g_lora[id] = WasmLora{adapter, scale};
+    lora_apply_all_and_reset_kv();
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int llamatik_lora_set_scale(int id, float scale) {
+    auto it = g_lora.find(id);
+    if (it == g_lora.end()) return 0;
+    if (it->second.scale != scale) {
+        it->second.scale = scale;
+        lora_apply_all_and_reset_kv();
+    }
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+int llamatik_lora_unload(int id) {
+    auto it = g_lora.find(id);
+    if (it == g_lora.end()) return 0;
+    llama_adapter_lora * adapter = it->second.adapter;
+    g_lora.erase(it);
+    lora_apply_all_and_reset_kv();   // detach from every context before freeing
+    llama_adapter_lora_free(adapter);
+    return 1;
+}
+
+EMSCRIPTEN_KEEPALIVE
+void llamatik_lora_clear() {
+    std::vector<llama_adapter_lora *> to_free;
+    for (const auto & kv : g_lora) to_free.push_back(kv.second.adapter);
+    g_lora.clear();
+    lora_apply_all_and_reset_kv();
+    for (auto * a : to_free) llama_adapter_lora_free(a);
 }
 
 EMSCRIPTEN_KEEPALIVE

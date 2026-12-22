@@ -10,7 +10,7 @@ There are two ways to ship a fine-tune. Pick one.
 | Several variants of one base | Ship the base once, swap adapters at runtime | One full download per variant |
 | Switch at runtime | Yes, `loadLoraAdapter` / `setLoraAdapterScale` | No, reload the model |
 | Simplicity | Needs a matching base | Simplest, works with `initGenerateModel` alone |
-| Platforms | Android, iOS, Desktop (**not WASM**) | All |
+| Platforms | Android, iOS, Desktop, WASM | All |
 
 > The Unsloth and llama.cpp commands below were written from memory of their current CLIs. Check them against each project's docs, because both change often.
 
@@ -77,7 +77,8 @@ LlamaBridge.clearLoraAdapters()               // or drop all at once
 - **KV cache is cleared on every change.** The cached state was computed with the old weights, so conversation history is re-read on the next turn.
 - **It waits for running generations.** Changing adapters cancels in-flight generations and applies the change once they stop.
 - **Failure returns `-1`.** Typical causes: no model loaded, file missing or not a LoRA GGUF, or an adapter trained for a different base model.
-- **WASM:** not supported yet. `loadLoraAdapter` always returns `-1` there. Use a merged GGUF (option B) for web.
+- **WASM:** supported, with differences. The work runs in the worker, so `loadLoraAdapter` returns a handle at once and a failed load shows up later (the handle stops working). The path is an IndexedDB key, so download the adapter first, like a model. The engine must be built with the LoRA exports (rebuild `llamatik_wasm`).
+- **In the app:** Models → LoRA adapters. Add an adapter from a URL or a file, then tap it to switch it on for the loaded text model. Switched-on adapters are remembered and applied again after a reload.
 
 ## Suggested pipeline
 

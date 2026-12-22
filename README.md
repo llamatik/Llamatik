@@ -672,7 +672,8 @@ LlamaBridge.unloadLoraAdapter(handle)             // or LlamaBridge.clearLoraAda
 - The adapter must have been trained for the same base model that is loaded.
 - Every change (load, rescale, unload) clears cached KV state, including every `LlamaSession`, because it was computed with the previous weights. The next turn re-reads the history. Changes also wait for running generations to stop.
 - Adapters apply to the main model, not to the MTP draft head. Output is still verified by the adapted model, so it stays correct.
-- On WASM, `loadLoraAdapter` always returns `-1` (not supported). Use a merged GGUF there.
+- **In the app:** open **Models → LoRA adapters**. Add an adapter with the **+** button (download from a URL) or the folder button (pick a `.gguf` file; not on web), then tap it to switch it on for the loaded text model. Switched-on adapters are remembered and applied again after the model reloads.
+- **On WASM** the work runs in the worker, so `loadLoraAdapter` returns a handle at once and a failed load shows up later (the handle stops working). `path` is an IndexedDB key: download the adapter first, like a model. It needs a `llamatik_wasm` build that exports the LoRA functions; rebuild the engine if the worker reports otherwise. Not run in a browser yet.
 - Full workflow, including exporting from Unsloth: [docs/UNSLOTH_TO_LLAMATIK.md](docs/UNSLOTH_TO_LLAMATIK.md).
 
 ### Model Metadata

@@ -29,9 +29,15 @@ actual object LlamaBridge {
         val idbKey = "models/$fileName"
         val fsPath = "/models/$fileName"
 
+        // Loading a model drops its adapters, as on the other platforms. The worker may keep the same model
+        // loaded, so ask it to drop them explicitly.
+        val hadAdapters = loraHandles.isNotEmpty()
+        loraHandles.clear()
+
         lastIdbKey = idbKey
         lastFsPath = fsPath
         hasSession.store(false)
+        if (hadAdapters) workerRequest(idbKey = idbKey, fsPath = fsPath, type = "lora_clear")
 
         // Worker-only ownership for WASM generation.
         // We only remember which model to use; the worker performs the real init.
@@ -272,11 +278,56 @@ actual object LlamaBridge {
     actual fun initMtp(modelPath: String, draftLen: Int): Boolean = false
     actual fun shutdownMtp() {}
 
-    // LoRA adapters are not supported in the browser build yet.
-    actual fun loadLoraAdapter(path: String, scale: Float): Int = -1
-    actual fun setLoraAdapterScale(handle: Int, scale: Float): Boolean = false
-    actual fun unloadLoraAdapter(handle: Int): Boolean = false
-    actual fun clearLoraAdapters() {}
+    // ---- LoRA adapters ----
+    // The worker does the work, so these calls only queue a request, as [sessionSave] does. The handle is chosen
+    // here, like a session id, so it can be returned at once. [path] is an IndexedDB key (the adapter must already
+    // be downloaded, like a model). A load that fails in the worker (wrong base model, engine without LoRA) is
+    // forgotten, so later calls with its handle return `false`. Needs a `llamatik_wasm` build that exports the
+    // LoRA functions; older builds fail the request in the worker.
+
+    private val loraHandles = mutableSetOf<Int>()
+
+    actual fun loadLoraAdapter(path: String, scale: Float): Int {
+        if (!modelReady.load() || path.isBlank() || !scale.isFinite()) return -1
+        val (idbKey, fsPath) = modelKeys() ?: return -1
+        val fileName = sanitizeName(path.substringAfterLast('/'))
+        val handle = nextLoraId++
+        loraHandles.add(handle)
+        workerRequest(
+            idbKey = idbKey,
+            fsPath = fsPath,
+            type = "lora_load",
+            sessionId = handle,
+            prompt = "models/$fileName",
+            extra = "{\"adapterFsPath\":\"/lora/$fileName\",\"scale\":$scale}",
+            onErr = { loraHandles.remove(handle) }
+        )
+        return handle
+    }
+
+    actual fun setLoraAdapterScale(handle: Int, scale: Float): Boolean {
+        if (handle !in loraHandles || !scale.isFinite()) return false
+        val (idbKey, fsPath) = modelKeys() ?: return false
+        workerRequest(
+            idbKey = idbKey, fsPath = fsPath, type = "lora_set_scale",
+            sessionId = handle, extra = "{\"scale\":$scale}"
+        )
+        return true
+    }
+
+    actual fun unloadLoraAdapter(handle: Int): Boolean {
+        if (!loraHandles.remove(handle)) return false
+        val (idbKey, fsPath) = modelKeys() ?: return false
+        workerRequest(idbKey = idbKey, fsPath = fsPath, type = "lora_unload", sessionId = handle)
+        return true
+    }
+
+    actual fun clearLoraAdapters() {
+        if (loraHandles.isEmpty()) return
+        loraHandles.clear()
+        val (idbKey, fsPath) = modelKeys() ?: return
+        workerRequest(idbKey = idbKey, fsPath = fsPath, type = "lora_clear")
+    }
 
     /**
      * Sampling settings travel with every request. The context size and batch are applied when the model is
@@ -580,6 +631,7 @@ internal fun jsonString(s: String): String = buildString {
 }
 
 private var nextSessionId = 1
+private var nextLoraId = 1
 
 @JsFun(
     """

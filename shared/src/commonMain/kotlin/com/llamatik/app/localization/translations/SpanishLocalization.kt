@@ -259,6 +259,10 @@ Tus prioridades:
 
     override val downloadFromUrl = "Descargar desde URL"
     override val importFromFile = "Importar desde archivo"
+    override val loraAdapterModels = "Adaptadores LoRA"
+    override val loraAdaptersHint = "Los adaptadores cambian el comportamiento del modelo de texto cargado. Cada uno debe estar hecho para ese mismo modelo base. Carga primero un modelo de texto y luego activa un adaptador."
+    override val loraNeedsGenerateModel = "Carga primero un modelo de texto y luego activa el adaptador."
+    override val loraLoadFailed = "No se pudo cargar el adaptador. Probablemente se creó para otro modelo base."
     override val importFromFileUnsupported = "Esta plataforma no puede cargar modelos desde una ruta de archivo local."
     override val modelUrlLabel = "URL del modelo"
     override val modelNameLabel = "Nombre del modelo"

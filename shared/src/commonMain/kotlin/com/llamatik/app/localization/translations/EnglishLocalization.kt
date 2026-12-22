@@ -260,6 +260,10 @@ internal object EnglishLocalization : Localization {
 
     override val downloadFromUrl = "Download from URL"
     override val importFromFile = "Import from file"
+    override val loraAdapterModels = "LoRA adapters"
+    override val loraAdaptersHint = "Adapters change how the loaded text model behaves. Each one must be made for that same base model. Load a text model first, then switch an adapter on."
+    override val loraNeedsGenerateModel = "Load a text model first, then switch the adapter on."
+    override val loraLoadFailed = "The adapter did not load. It was probably made for a different base model."
     override val importFromFileUnsupported = "This platform cannot load models from a local file path."
     override val modelUrlLabel = "Model URL"
     override val modelNameLabel = "Model name"

@@ -258,6 +258,10 @@ internal object JapaneseLocalization : Localization {
 
     override val downloadFromUrl = "URLからダウンロード"
     override val importFromFile = "ファイルからインポート"
+    override val loraAdapterModels = "LoRAアダプター"
+    override val loraAdaptersHint = "アダプターは、読み込まれたテキストモデルの動作を変更します。それぞれ同じベースモデル用に作られている必要があります。先にテキストモデルを読み込み、その後アダプターをオンにしてください。"
+    override val loraNeedsGenerateModel = "先にテキストモデルを読み込み、その後アダプターをオンにしてください。"
+    override val loraLoadFailed = "アダプターを読み込めませんでした。別のベースモデル用に作られている可能性があります。"
     override val importFromFileUnsupported = "このプラットフォームではローカルファイルパスからモデルを読み込めません。"
     override val modelUrlLabel = "モデルURL"
     override val modelNameLabel = "モデル名"

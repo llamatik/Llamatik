@@ -141,7 +141,9 @@ expect object LlamaBridge {
      * @param scale Strength of the adapter, 1.0 = as trained. 0.0 loads it disabled.
      * @return A handle (>= 1) for the other LoRA calls, or -1 on failure (no model loaded,
      *         file missing/invalid, or adapter trained for a different base model).
-     *         Always -1 on WASM, where LoRA is not supported.
+     *         On WASM the load runs in the worker, so the handle is returned at once and a failed load only
+     *         shows later (the handle stops working). [path] is an IndexedDB key there: the adapter must be
+     *         downloaded first, like a model.
      */
     fun loadLoraAdapter(path: String, scale: Float = 1.0f): Int
 
