@@ -703,6 +703,9 @@ static std::condition_variable g_gen_run_cv;
 static int                     g_gen_active  = 0;
 static bool                    g_gen_closing = false;
 
+// This file's C API sits in an extern "C" block. A class with a thread_local static member must have C++ linkage:
+// GCC rejects the definition otherwise ("conflicting declaration ... with 'C' linkage"), clang accepts it.
+extern "C++" {
 struct GenRunGuard {
     // Nested calls (chat_stream -> stream) run on a thread that is already counted.
     static thread_local int depth;
@@ -721,6 +724,7 @@ struct GenRunGuard {
     GenRunGuard &operator=(const GenRunGuard &) = delete;
 };
 thread_local int GenRunGuard::depth = 0;
+}  // extern "C++"
 
 // Cancels and waits for running generations; new ones block until the returned lock is released.
 static std::unique_lock<std::mutex> gen_begin_teardown() {
