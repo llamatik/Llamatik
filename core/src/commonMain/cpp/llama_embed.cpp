@@ -18,7 +18,11 @@
 #include <system_error>
 #include <set>
 #include <mutex>
+#include <thread>
+#include <chrono>
+#include <condition_variable>
 #include <unordered_map>
+#include <map>
 #include <cinttypes>
 
 #ifdef __APPLE__
@@ -64,13 +68,35 @@ static void dbg_printf(const char *fmt, ...) {
 
 static struct llama_model   *model          = nullptr; // embeddings model
 static struct llama_context *ctx            = nullptr;
-static int                   embedding_size = 0;
+// Serializes llama_embed_init, llama_embed and llama_embed_free. Re-init frees the previous model and
+// context, so an embed call running on another thread must not be inside llama_decode at that moment.
+static std::mutex            g_embed_mutex;
 
 static struct llama_model   *gen_model  = nullptr; // generation model
 static struct llama_context *gen_ctx    = nullptr;
 
 static bool g_backend_inited = false;
 static std::atomic<bool> g_cancel_requested{false};
+
+// Entry points that use a loaded model or context count themselves in g_active_calls for their whole
+// run, and refuse to start once llama_begin_shutdown() has set g_shutting_down. The free functions stay
+// unguarded, because the shutdown calls them after the counter reaches zero. The counter is raised
+// before the flag is read and the shutdown sets the flag before it reads the counter (both sequentially
+// consistent), so a call either sees the flag or is seen by the shutdown, never neither.
+static std::atomic<int>  g_active_calls{0};
+static std::atomic<bool> g_shutting_down{false};
+
+struct ActiveCall {
+    bool ok;
+    ActiveCall() { g_active_calls.fetch_add(1); ok = !g_shutting_down.load(); }
+    ~ActiveCall() { g_active_calls.fetch_sub(1); }
+    ActiveCall(const ActiveCall &) = delete;
+    ActiveCall &operator=(const ActiveCall &) = delete;
+};
+
+#define LLAMATIK_ENTER_OR(...) \
+    ActiveCall llamatik_active_call_; \
+    if (!llamatik_active_call_.ok) { __VA_ARGS__; }
 
 // Generation parameters
 static std::atomic<float> g_temperature{0.55f};
@@ -98,6 +124,38 @@ static int gen_n_past = 0;
 static struct llama_model   *g_mtp_model  = nullptr;
 static struct llama_context *g_mtp_ctx    = nullptr;
 static std::atomic<int>      g_mtp_draft_len{3};
+
+// ===================== LoRA adapters =====================
+// Adapters are owned by gen_model and applied per context, so every generation context (the main one
+// and each concurrent session) gets the same active set. Mutations run inside gen_begin_teardown().
+struct LoraEntry {
+    llama_adapter_lora *adapter = nullptr;
+    float               scale   = 1.0f;
+};
+static std::map<int, LoraEntry> g_lora;
+static int                      g_next_lora_id = 1;
+// Recursive: the mutators hold it while calling lora_apply_to(). Also taken by llama_session_create().
+static std::recursive_mutex     g_lora_mutex;
+
+// The adapters die with the model, so on a model swap or shutdown only the bookkeeping is dropped.
+static void lora_forget_all() {
+    std::lock_guard<std::recursive_mutex> lk(g_lora_mutex);
+    g_lora.clear();
+}
+
+static void lora_apply_to(llama_context *c) {
+    if (!c) return;
+    std::lock_guard<std::recursive_mutex> lk(g_lora_mutex);
+    std::vector<llama_adapter_lora *> adapters;
+    std::vector<float>                scales;
+    for (const auto &kv : g_lora) {
+        if (kv.second.scale == 0.0f) continue;
+        adapters.push_back(kv.second.adapter);
+        scales.push_back(kv.second.scale);
+    }
+    llama_set_adapters_lora(c, adapters.empty() ? nullptr : adapters.data(), adapters.size(),
+                            scales.empty() ? nullptr : scales.data());
+}
 static constexpr uint32_t    MTP_RS_SNAPSHOTS = 16;
 
 // ===================== Helpers =====================
@@ -577,7 +635,17 @@ extern "C" {
 
 // ===================== Embeddings =====================
 
+// Frees the current embeddings model and context, leaving the shared backend alive so a new model can
+// be installed straight afterwards.
+static void free_embed_keep_backend() {
+    if (ctx)   llama_free(ctx);
+    if (model) llama_model_free(model);
+    ctx = nullptr; model = nullptr;
+}
+
 bool llama_embed_init(const char *model_path) {
+    LLAMATIK_ENTER_OR(return false);
+    std::lock_guard<std::mutex> lk(g_embed_mutex);
     dbg_init();
     if (!g_backend_inited) {
         llama_backend_init();
@@ -586,18 +654,24 @@ bool llama_embed_init(const char *model_path) {
         }, nullptr);
         g_backend_inited = true;
     }
-    model = load_model_with_fallback(model_path);
-    if (!model) return false;
+    // Load into locals and free the previous model only once the new one is ready. Assigning straight
+    // to the globals leaked the previous model and context on every re-init, and a failed re-init
+    // also dropped a working model.
+    llama_model *new_model = load_model_with_fallback(model_path);
+    if (!new_model) return false;
 
     llama_context_params cp = llama_context_default_params();
     cp.embeddings      = true;
     cp.n_ctx           = 2048;
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    ctx = llama_init_from_model(model, cp);
-    if (!ctx) { llama_model_free(model); model = nullptr; return false; }
-    embedding_size = llama_model_n_embd(model);
-    LOGI("embed: dim=%d", embedding_size);
+    llama_context *new_ctx = llama_init_from_model(new_model, cp);
+    if (!new_ctx) { llama_model_free(new_model); return false; }
+
+    free_embed_keep_backend();
+    model = new_model;
+    ctx   = new_ctx;
+    LOGI("embed: dim=%d", llama_model_n_embd(model));
     return true;
 }
 
@@ -605,7 +679,10 @@ void llama_generate_cancel(void) {
     g_cancel_requested.store(true, std::memory_order_relaxed);
 }
 
-float *llama_embed(const char *input) {
+float *llama_embed_ex(const char *input, int *out_dim) {
+    if (out_dim) *out_dim = 0;
+    LLAMATIK_ENTER_OR(return nullptr);
+    std::lock_guard<std::mutex> lk(g_embed_mutex);
     if (!ctx || !model || !input) return nullptr;
 
     std::vector<llama_token> tokens(1024);
@@ -638,17 +715,22 @@ float *llama_embed(const char *input) {
     if (!out) { llama_batch_free(batch); return nullptr; }
     std::memcpy(out, emb, sizeof(float) * (size_t)dim);
     llama_batch_free(batch);
+    if (out_dim) *out_dim = dim;
     return out;
 }
 
-int llama_embedding_size(void) { return model ? llama_model_n_embd(model) : 0; }
+float *llama_embed(const char *input) { return llama_embed_ex(input, nullptr); }
+
+int llama_embedding_size(void) {
+    std::lock_guard<std::mutex> lk(g_embed_mutex);
+    return model ? llama_model_n_embd(model) : 0;
+}
 
 void llama_free_embedding(float *p) { if (p) std::free(p); }
 
 void llama_embed_free(void) {
-    if (ctx)   llama_free(ctx);
-    if (model) llama_model_free(model);
-    ctx = nullptr; model = nullptr;
+    std::lock_guard<std::mutex> lk(g_embed_mutex);
+    free_embed_keep_backend();
     if (!gen_ctx && !gen_model && g_backend_inited) { llama_backend_free(); g_backend_inited = false; }
 }
 
@@ -662,7 +744,57 @@ void llama_embed_free(void) {
 // leave gen_ctx torn or null ("generator not ready"), or crash outright.
 static std::mutex g_gen_lifecycle_mutex;
 
+// Tracks generation calls running on gen_ctx, so a teardown waits for them instead of freeing the context
+// under a decode (that crashed inside ggml when the app unloaded the model mid-prompt).
+static std::mutex              g_gen_run_mutex;
+static std::condition_variable g_gen_run_cv;
+static int                     g_gen_active  = 0;
+static bool                    g_gen_closing = false;
+
+// This file's C API sits in an extern "C" block. A class with a thread_local static member must have C++ linkage:
+// GCC rejects the definition otherwise ("conflicting declaration ... with 'C' linkage"), clang accepts it.
+extern "C++" {
+struct GenRunGuard {
+    // Nested calls (chat_stream -> stream) run on a thread that is already counted.
+    static thread_local int depth;
+    GenRunGuard() {
+        if (depth++ > 0) return;
+        std::unique_lock<std::mutex> lk(g_gen_run_mutex);
+        g_gen_run_cv.wait(lk, [] { return !g_gen_closing; });
+        ++g_gen_active;
+    }
+    ~GenRunGuard() {
+        if (--depth > 0) return;
+        std::lock_guard<std::mutex> lk(g_gen_run_mutex);
+        if (--g_gen_active == 0) g_gen_run_cv.notify_all();
+    }
+    GenRunGuard(const GenRunGuard &) = delete;
+    GenRunGuard &operator=(const GenRunGuard &) = delete;
+};
+thread_local int GenRunGuard::depth = 0;
+}  // extern "C++"
+
+// Cancels and waits for running generations; new ones block until the returned lock is released.
+static std::unique_lock<std::mutex> gen_begin_teardown() {
+    std::unique_lock<std::mutex> lk(g_gen_run_mutex);
+    g_gen_closing = true;
+    g_cancel_requested.store(true, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> slk(g_sessions_mutex);
+        for (auto &kv : g_sessions) kv.second->cancel.store(true, std::memory_order_relaxed);
+    }
+    g_gen_run_cv.wait(lk, [] { return g_gen_active == 0; });
+    return lk;
+}
+
+static void gen_end_teardown(std::unique_lock<std::mutex> &lk) {
+    g_gen_closing = false;
+    lk.unlock();
+    g_gen_run_cv.notify_all();
+}
+
 static void free_generator_keep_backend() {
+    auto teardown = gen_begin_teardown();
     {
         std::lock_guard<std::mutex> lk(g_sessions_mutex);
         for (auto &kv : g_sessions) {
@@ -674,10 +806,13 @@ static void free_generator_keep_backend() {
     if (g_mtp_ctx)   { llama_free(g_mtp_ctx);         g_mtp_ctx   = nullptr; }
     if (g_mtp_model) { llama_model_free(g_mtp_model); g_mtp_model = nullptr; }
     if (gen_ctx)     { llama_free(gen_ctx);           gen_ctx     = nullptr; }
+    lora_forget_all();
     if (gen_model)   { llama_model_free(gen_model);   gen_model   = nullptr; }
+    gen_end_teardown(teardown);
 }
 
 bool llama_generate_init(const char *model_path) {
+    LLAMATIK_ENTER_OR(return false);
     std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
     dbg_init();
     if (!g_backend_inited) { llama_backend_init(); g_backend_inited = true; }
@@ -718,6 +853,8 @@ bool llama_generate_init(const char *model_path) {
 }
 
 char *llama_generate(const char *prompt) {
+    LLAMATIK_ENTER_OR(return nullptr);
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -813,6 +950,8 @@ char *llama_generate_chat(const char *system_prompt,
 }
 
 char *llama_generate_json_schema(const char *prompt, const char *json_schema) {
+    LLAMATIK_ENTER_OR(return nullptr);
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -902,6 +1041,8 @@ void llama_generate_stream(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    LLAMATIK_ENTER_OR(if (on_error) on_error("shutting down", user); return);
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) {
         if (on_error) on_error("generator not ready", user);
         return;
@@ -1157,6 +1298,8 @@ static void llama_generate_json_schema_stream_impl(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    LLAMATIK_ENTER_OR(if (on_error) on_error("shutting down", user); return);
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) { if (on_error) on_error("generator not ready", user); return; }
 
     const float temperature    = g_temperature.load(std::memory_order_relaxed);
@@ -1299,20 +1442,35 @@ void llama_generate_set_params(float temperature,
 // ===================== KV session support =====================
 
 bool llama_generate_session_reset(void) {
+    LLAMATIK_ENTER_OR(return false);
     if (!gen_ctx) return false;
     session_hard_reset_context();
     return true;
 }
 
+// Lets a generation that was just cancelled finish before its state is read or replaced. Skipped on a
+// thread that is itself inside a generation (a stream callback), which would otherwise wait for itself.
+static void wait_for_generation_idle() {
+    if (GenRunGuard::depth > 0) return;
+    std::unique_lock<std::mutex> lk(g_gen_run_mutex);
+    g_gen_run_cv.wait(lk, [] { return g_gen_active == 0; });
+}
+
 bool llama_generate_session_save(const char *path_session) {
+    LLAMATIK_ENTER_OR(return false);
     if (!gen_ctx || !path_session) return false;
+    wait_for_generation_idle();
+    // Only tokens that have a KV cell are saved: a reply cut off at max_tokens leaves its last token in
+    // the list without having decoded it, and restoring that would misalign every later position.
+    const size_t n_tokens = std::min(gen_session_tokens.size(), (size_t) std::max(0, gen_n_past));
     return llama_state_save_file(gen_ctx, path_session,
-            gen_session_tokens.empty() ? nullptr : gen_session_tokens.data(),
-            gen_session_tokens.size());
+            n_tokens == 0 ? nullptr : gen_session_tokens.data(), n_tokens);
 }
 
 bool llama_generate_session_load(const char *path_session) {
+    LLAMATIK_ENTER_OR(return false);
     if (!gen_ctx || !path_session) return false;
+    wait_for_generation_idle();
     const int cap = std::max(1, (int)llama_n_ctx(gen_ctx));
     gen_session_tokens.resize(cap);
     size_t n_loaded = 0;
@@ -1325,6 +1483,8 @@ bool llama_generate_session_load(const char *path_session) {
 }
 
 char *llama_generate_continue(const char *prompt) {
+    LLAMATIK_ENTER_OR(return nullptr);
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) return nullptr;
     if (!session_is_active()) return llama_generate(prompt);
 
@@ -1408,6 +1568,8 @@ void llama_generate_continue_stream(const char *prompt,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    LLAMATIK_ENTER_OR(if (on_error) on_error("shutting down", user); return);
+    GenRunGuard run_guard;
     if (!gen_ctx || !gen_model || !prompt) {
         if (on_error) on_error("generator not ready", user);
         return;
@@ -1552,6 +1714,7 @@ void llama_generate_continue_stream(const char *prompt,
 // ===================== MTP API =====================
 
 bool llama_mtp_init(const char *model_path, int draft_len) {
+    LLAMATIK_ENTER_OR(return false);
     if (!gen_model || !gen_ctx || !model_path) return false;
     if (g_mtp_ctx)   { llama_free(g_mtp_ctx);        g_mtp_ctx   = nullptr; }
     if (g_mtp_model) { llama_model_free(g_mtp_model); g_mtp_model = nullptr; }
@@ -1587,8 +1750,107 @@ void llama_mtp_shutdown(void) {
     if (gen_ctx) llama_set_embeddings_nextn(gen_ctx, false, false);
 }
 
+// Re-applies the active adapter set to the main context and every session, and drops cached KV state:
+// cached keys/values were computed with the previous weights. Caller must be inside gen_begin_teardown().
+static void lora_apply_all_and_reset_kv() {
+    if (gen_ctx) {
+        lora_apply_to(gen_ctx);
+        llama_memory_clear(llama_get_memory(gen_ctx), false);
+        session_clear_state_only();
+    }
+    std::lock_guard<std::mutex> lk(g_sessions_mutex);
+    for (auto &kv : g_sessions) {
+        EmbedSessionState *ss = kv.second;
+        if (!ss->ctx) continue;
+        lora_apply_to(ss->ctx);
+        llama_memory_clear(llama_get_memory(ss->ctx), false);
+        ss->session_tokens.clear();
+        ss->n_past = 0;
+    }
+}
+
+int llama_lora_load(const char *path, float scale) {
+    LLAMATIK_ENTER_OR(return -1);
+    if (!path) return -1;
+    std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
+    if (!gen_model || !gen_ctx) return -1;
+    auto teardown = gen_begin_teardown();
+    int id = -1;
+    llama_adapter_lora *adapter = llama_adapter_lora_init(gen_model, path);
+    if (adapter) {
+        std::lock_guard<std::recursive_mutex> lk(g_lora_mutex);
+        id = g_next_lora_id++;
+        g_lora[id] = LoraEntry{adapter, scale};
+        lora_apply_all_and_reset_kv();
+        LOGI("lora: loaded id=%d scale=%.2f path=%s", id, scale, path);
+    } else {
+        LOGI("lora: failed to load adapter '%s' (wrong base model or not a LoRA GGUF?)", path);
+    }
+    gen_end_teardown(teardown);
+    return id;
+}
+
+bool llama_lora_set_scale(int id, float scale) {
+    LLAMATIK_ENTER_OR(return false);
+    std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
+    if (!gen_model || !gen_ctx) return false;
+    auto teardown = gen_begin_teardown();
+    bool ok = false;
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_lora_mutex);
+        auto it = g_lora.find(id);
+        if (it != g_lora.end()) {
+            if (it->second.scale != scale) {
+                it->second.scale = scale;
+                lora_apply_all_and_reset_kv();
+            }
+            ok = true;
+        }
+    }
+    gen_end_teardown(teardown);
+    return ok;
+}
+
+bool llama_lora_unload(int id) {
+    LLAMATIK_ENTER_OR(return false);
+    std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
+    if (!gen_model || !gen_ctx) return false;
+    auto teardown = gen_begin_teardown();
+    bool ok = false;
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_lora_mutex);
+        auto it = g_lora.find(id);
+        if (it != g_lora.end()) {
+            llama_adapter_lora *adapter = it->second.adapter;
+            g_lora.erase(it);
+            lora_apply_all_and_reset_kv();   // detach from every context before freeing
+            llama_adapter_lora_free(adapter);
+            ok = true;
+        }
+    }
+    gen_end_teardown(teardown);
+    return ok;
+}
+
+void llama_lora_clear(void) {
+    LLAMATIK_ENTER_OR(return);
+    std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
+    if (!gen_model || !gen_ctx) return;
+    auto teardown = gen_begin_teardown();
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_lora_mutex);
+        std::vector<llama_adapter_lora *> to_free;
+        for (const auto &kv : g_lora) to_free.push_back(kv.second.adapter);
+        g_lora.clear();
+        lora_apply_all_and_reset_kv();
+        for (auto *a : to_free) llama_adapter_lora_free(a);
+    }
+    gen_end_teardown(teardown);
+}
+
 void llama_generate_free(void) {
     std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
+    auto teardown = gen_begin_teardown();
     {
         std::lock_guard<std::mutex> lk(g_sessions_mutex);
         for (auto &kv : g_sessions) {
@@ -1600,10 +1862,12 @@ void llama_generate_free(void) {
     if (g_mtp_ctx)   { llama_free(g_mtp_ctx);        g_mtp_ctx   = nullptr; }
     if (g_mtp_model) { llama_model_free(g_mtp_model); g_mtp_model = nullptr; }
     if (gen_ctx)   llama_free(gen_ctx);
+    lora_forget_all();
     if (gen_model) llama_model_free(gen_model);
     gen_ctx   = nullptr;
     gen_model = nullptr;
     session_clear_state_only();
+    gen_end_teardown(teardown);
     if (!ctx && !model && g_backend_inited) { llama_backend_free(); g_backend_inited = false; }
 }
 
@@ -1612,6 +1876,7 @@ void llama_free_cstr(char *p) { if (p) std::free(p); }
 // ===================== Model metadata =====================
 
 char *llama_get_model_finetune_type(void) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_model) return nullptr;
     char buf[256];
     int32_t len = llama_model_meta_val_str(gen_model, "general.finetune", buf, sizeof(buf));
@@ -1620,6 +1885,7 @@ char *llama_get_model_finetune_type(void) {
 }
 
 const char *llama_get_model_chat_template(void) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_model) return nullptr;
     return llama_model_chat_template(gen_model, nullptr);
 }
@@ -1629,6 +1895,7 @@ char *llama_apply_chat_template(
         const char **contents,
         int n_messages,
         bool add_assistant_prefix) {
+    LLAMATIK_ENTER_OR(return nullptr);
     if (!gen_model || n_messages <= 0 || !roles || !contents) return nullptr;
     const char *tmpl = llama_model_chat_template(gen_model, nullptr);
 
@@ -1657,6 +1924,7 @@ char *llama_apply_chat_template(
 // ===================== Concurrent session API =====================
 
 int64_t llama_session_create(void) {
+    LLAMATIK_ENTER_OR(return -1);
     if (!gen_model) return -1;
     llama_context_params cparams = llama_context_default_params();
     cparams.embeddings   = false;
@@ -1668,6 +1936,7 @@ int64_t llama_session_create(void) {
 
     llama_context *sctx = llama_init_from_model(gen_model, cparams);
     if (!sctx) return -1;
+    lora_apply_to(sctx);
 
     int64_t handle = g_next_session_id.fetch_add(1, std::memory_order_relaxed);
     auto *ss = new EmbedSessionState();
@@ -1681,6 +1950,7 @@ int64_t llama_session_create(void) {
 }
 
 void llama_session_close(int64_t handle) {
+    LLAMATIK_ENTER_OR(return);
     EmbedSessionState *ss = nullptr;
     {
         std::lock_guard<std::mutex> lk(g_sessions_mutex);
@@ -1703,6 +1973,8 @@ void llama_session_stream(int64_t handle,
         llm_on_done on_done,
         llm_on_error on_error,
         void *user) {
+    LLAMATIK_ENTER_OR(if (on_error) on_error("shutting down", user); return);
+    GenRunGuard run_guard;
     EmbedSessionState *ss = session_get(handle);
     if (!ss || !ss->ctx || !gen_model || !prompt) {
         if (on_error) on_error("session not valid", user);
@@ -1827,6 +2099,7 @@ void llama_session_stream(int64_t handle,
 }
 
 void llama_session_reset(int64_t handle) {
+    LLAMATIK_ENTER_OR(return);
     EmbedSessionState *ss = session_get(handle);
     if (!ss) return;
     std::lock_guard<std::mutex> run_lk(ss->run_mutex);
@@ -1836,6 +2109,7 @@ void llama_session_reset(int64_t handle) {
 }
 
 bool llama_session_discard(int64_t handle, int keep, int count) {
+    LLAMATIK_ENTER_OR(return false);
     EmbedSessionState *ss = session_get(handle);
     if (!ss || !ss->ctx) return false;
     std::lock_guard<std::mutex> run_lk(ss->run_mutex);
@@ -1873,6 +2147,23 @@ int llama_session_n_past(int64_t handle) {
 void llama_session_cancel(int64_t handle) {
     EmbedSessionState *ss = session_get(handle);
     if (ss) ss->cancel.store(true, std::memory_order_relaxed);
+}
+
+bool llama_begin_shutdown(int timeout_ms) {
+    g_shutting_down.store(true);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(timeout_ms);
+    while (true) {
+        // Re-sent on every pass: a generation or session that starts after the previous pass
+        // resets its own cancel flag.
+        llama_generate_cancel();
+        {
+            std::lock_guard<std::mutex> lk(g_sessions_mutex);
+            for (auto &kv : g_sessions) kv.second->cancel.store(true, std::memory_order_relaxed);
+        }
+        if (g_active_calls.load() == 0) return true;
+        if (std::chrono::steady_clock::now() >= deadline) return false;
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    }
 }
 
 } // extern "C"

@@ -69,6 +69,32 @@ jobs:
           # 2) Build the browser distribution (Compose WASM output)
           ./gradlew :composeApp:wasmJsBrowserDistribution
 
+      # The engine is built here from core/cmake/llamatik-wasm, not committed. Fail loudly if it is missing, or
+      # if the worker in the distribution is older than the engine (it must use the incremental generation API).
+      - name: Verify WASM engine artifacts
+        run: |
+          set -euo pipefail
+          ENGINE_DIR="$(dirname "$(find composeApp/build/dist -type f -name llamatik_wasm.wasm | head -n 1)")"
+          for f in llamatik_wasm.wasm llamatik_wasm.mjs llamatik_worker.mjs; do
+            test -s "${ENGINE_DIR}/${f}" || { echo "ERROR: ${f} missing from the distribution (${ENGINE_DIR})" >&2; exit 1; }
+          done
+          grep -q "_llamatik_gen_begin" "${ENGINE_DIR}/llamatik_wasm.mjs" \
+            || { echo "ERROR: engine does not export the incremental generation API" >&2; exit 1; }
+          grep -q "llamatik_gen_step" "${ENGINE_DIR}/llamatik_worker.mjs" \
+            || { echo "ERROR: the worker in the distribution is out of date" >&2; exit 1; }
+          echo "WASM_ENGINE_DIR=${ENGINE_DIR}" >> "$GITHUB_ENV"
+          ls -l "${ENGINE_DIR}"
+
+      - name: Upload WASM engine
+        uses: actions/upload-artifact@v4
+        with:
+          name: llamatik-wasm-engine
+          path: |
+            ${{ env.WASM_ENGINE_DIR }}/llamatik_wasm.wasm
+            ${{ env.WASM_ENGINE_DIR }}/llamatik_wasm.mjs
+            ${{ env.WASM_ENGINE_DIR }}/llamatik_worker.mjs
+          retention-days: 30
+
       - name: Copy WASM app into Hugo static (/prompt)
         run: |
           set -euo pipefail
@@ -123,10 +149,10 @@ jobs:
             cp -R "${DIST_DIR}/kotlin/"* "${ROOT_KOTLIN_DIR}/"
           fi
 
-          # 2) Safety net: also copy the engine artifacts generated into the library resources
+          # 2) Safety net: also copy the engine artifacts generated into the core resources
           #    (this ensures kotlin/llamatik_wasm/llamatik_wasm.{mjs,wasm} exist)
-          if [ -d "library/src/wasmJsMain/resources/kotlin" ]; then
-            cp -R "library/src/wasmJsMain/resources/kotlin/"* "${ROOT_KOTLIN_DIR}/"
+          if [ -d "core/src/wasmJsMain/resources/kotlin" ]; then
+            cp -R "core/src/wasmJsMain/resources/kotlin/"* "${ROOT_KOTLIN_DIR}/"
           fi
 
           echo "Root kotlin assets staged at: ${ROOT_KOTLIN_DIR}"

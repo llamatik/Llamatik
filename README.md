@@ -65,6 +65,7 @@ A complete Kotlin DSL for building agentic AI applications:
 
 - **`Agent { }` DSL** — declarative agent creation with name, system prompt, temperature, memory, and tools
 - **Memory** — `ConversationMemory`, `SlidingWindowMemory(windowSize)`, `PersistentMemory`, `SummaryMemory`
+- **KV cache reuse** — `reuseKvCache()` keeps the cache between rounds and turns and evicts the oldest turns when the context fills up (opt in; `Assistant` has it on by default)
 - **Tool Support** — built-in tools (Calculator, DateTime, UUID, Random) + custom tool registration
 - **Streaming** — `agent.stream()` returns a `Flow<AgentStreamChunk>` for token-by-token output
 - **Workflows** — sequential `Step` execution with `WorkflowContext`, approval gates, and `continueOnError()`
@@ -159,12 +160,15 @@ Designed for **privacy-first**, **offline-capable**, and **cross-platform** AI a
 - ✅ **Schema-constrained JSON generation**
 - ✅ Embeddings for vector search & RAG
 - ✅ Configurable context length, threads, mmap, Flash Attention, batch size
-- ✅ KV cache session save / load / continue
+- ✅ KV cache session save / load / continue (on WASM too, stored in IndexedDB)
+- ✅ **Per-chat KV cache in the app** — each chat keeps its own saved cache, with a Settings switch and a clear button
 - ✅ **Concurrent sessions** — multiple independent inference contexts via `LlamaSession`
+- ✅ **Context window management** — `LlamaSession.discard` plus `SessionContextWindow` and `ManagedChatSession` evict old turns instead of re-reading the whole history
 - ✅ Model metadata introspection (`getModelFinetuneType` — base vs instruction-tuned)
 - ✅ Chat template introspection & rendering (`getModelChatTemplate` / `applyChatTemplate`)
 - ✅ Fine-grained sampling controls (temperature, top-k, top-p, repeat penalty, max tokens)
 - ✅ **Multi-Token Prediction (MTP)** — speculative drafting for faster generation (Qwen3.5, GLM-4)
+- ✅ **LoRA adapters** — load, stack, rescale and hot-swap fine-tuned adapters (e.g. trained with Unsloth) on top of one base model; see [docs/UNSLOTH_TO_LLAMATIK.md](docs/UNSLOTH_TO_LLAMATIK.md)
 - ✅ **Vision / Multimodal (VLM)** — on-device image analysis via `MultimodalBridge` (SmolVLM, LLaVA, and more)
 
 ### 🎙 Speech-to-Text (`com.llamatik:core` · whisper.cpp)
@@ -450,7 +454,7 @@ expect object LlamaBridge {
     fun generateContinueStream(prompt: String, callback: GenStream) // streaming equivalent of generateContinue
 
     // Concurrent sessions — each session owns an isolated KV cache; model weights are shared
-    fun createSession(name: String = ""): LlamaSession? // null on WASM (not supported)
+    fun createSession(name: String = ""): LlamaSession? // on WASM sessions are serialized on one worker
 
     // Generation parameters (applied on next generate call)
     fun updateGenerateParams(
@@ -472,6 +476,12 @@ expect object LlamaBridge {
     // Multi-Token Prediction (MTP) — speculative drafting
     fun initMtp(modelPath: String, draftLen: Int = 3): Boolean  // enable MTP; same GGUF as generation model
     fun shutdownMtp()                                 // disable MTP; generation continues without it
+
+    // LoRA adapters (call after initGenerateModel)
+    fun loadLoraAdapter(path: String, scale: Float = 1.0f): Int  // adapter handle (>= 1), or -1 on failure
+    fun setLoraAdapterScale(handle: Int, scale: Float): Boolean  // 0f disables without unloading
+    fun unloadLoraAdapter(handle: Int): Boolean
+    fun clearLoraAdapters()                           // back to the plain base model
 }
 
 interface GenStream {
@@ -483,7 +493,10 @@ interface GenStream {
 // Concurrent session handle — created via LlamaBridge.createSession()
 expect class LlamaSession {
     val name: String                                  // human-readable label assigned at creation
+    val tokenCount: Int                               // tokens in this session's KV cache, -1 if invalid
     fun stream(prompt: String, callback: GenStream)  // run inference in this session's context
+    fun reset()                                      // clear the KV cache
+    fun discard(keep: Int, count: Int): Boolean      // evict [keep, keep+count) and shift the rest down
     fun cancel()                                     // cancel the in-progress stream
     fun close()                                      // release native KV cache resources
 }
@@ -500,12 +513,14 @@ All sampling and hardware parameters are set via `updateGenerateParams`. Paramet
 | `topP` | `0.95` | Nucleus sampling: keep tokens covering this probability mass |
 | `topK` | `40` | Only sample from the top-K most likely tokens |
 | `repeatPenalty` | `1.1` | Penalty multiplier for recently generated tokens |
-| `contextLength` | `4096` | KV cache window size in tokens *(reload required)* |
+| `contextLength` | `4096` | KV cache window size in tokens *(reload required; on WASM it reloads the model on the next request)* |
 | `numThreads` | `4` | CPU threads used for inference *(reload required)* |
 | `useMmap` | `true` | Memory-map model weights instead of loading into RAM *(reload required)* |
 | `flashAttention` | `false` | Enable Flash Attention for faster, more memory-efficient attention *(reload required)* |
 | `batchSize` | `512` | Token batch size for prompt processing — larger = faster prefill, more RAM *(reload required)* |
 | `gpuLayers` | `0` | Transformer layers to offload to GPU. `0` = CPU only, `-1` = all layers (Metal / CUDA), `N` = exactly N layers *(reload required, ignored on WASM)* |
+
+On WASM the sampling parameters (`temperature`, `maxTokens`, `topP`, `topK`, `repeatPenalty`) apply to every request; `numThreads`, `useMmap`, `flashAttention` and `gpuLayers` have no effect in the browser.
 
 ### KV Cache Sessions
 
@@ -539,7 +554,9 @@ LlamaBridge.generateContinueStream("What about multiplatform support?", object :
 })
 ```
 
-Falls back to a fresh `generateStream` when no session is active, so it is safe to use for every turn regardless of whether a session has been loaded.
+Falls back to a fresh `generateStream` when no session is active, so it is safe to use for every turn regardless of whether a session has been loaded. This works the same on WASM, where `sessionSave`/`sessionLoad` take a key instead of a path (the state is kept in IndexedDB) and only queue the request in the worker.
+
+**One cache per chat** — a chat app can save the cache after each reply under a file named after the chat and `sessionLoad` it when the chat is reopened. A saved state only loads into the same model and context settings, and editing earlier messages just means the shared prefix is reused and the rest re-decoded. The Llamatik app does this, with a **Remember chats** switch and a **Clear saved chat memory** button in Settings.
 
 ### Concurrent Sessions
 
@@ -565,7 +582,28 @@ sessionA.close()
 sessionB.close()
 ```
 
-`createSession()` returns `null` on WASM (concurrent sessions are not supported in the single-threaded WebAssembly environment — use `LlamaBridge.generateStream()` there instead).
+On WASM, sessions have isolated KV caches but share one worker thread, so their requests run one at a time and `stream` does not block (`cancel()` stops the running reply). See the docs for [`LlamaSession` on WASM](https://docs.llamatik.com).
+
+### Keeping a chat inside the context window
+
+`LlamaSession.stream` is append-only, so a long chat eventually fills the context. `discard(keep, count)` evicts a range of tokens and shifts the rest down without re-decoding anything, and the SDK (`com.llamatik.sdk.chat`) does the token bookkeeping for you:
+
+```kotlin
+val session = LlamaBridge.createSession("chat") ?: error("sessions not supported")
+
+// Your own prompts: evict whole old turns when the context fills up
+val window = SessionContextWindow(session.asKvCache(), contextSize = 4096)
+when (window.makeRoom(neededTokens)) {
+    SessionContextWindow.Room.Fits, SessionContextWindow.Room.Trimmed -> { /* send only the new message */ }
+    SessionContextWindow.Room.Reset -> { /* cache cleared: send the system prompt and kept history */ }
+}
+
+// A whole chat: send only new text, evict old turns, rebuild when the cache cannot be reused
+val chat = ManagedChatSession(session.asPort(), contextSize = 4096)
+ChatRunner.stream(managed = chat, messages = history, contextTokens = 4096, /* callbacks */)
+```
+
+`Assistant` does this by default (`assistant.reuseKvCache = false` turns it off). `Agent` is opt-in with `reuseKvCache()` because each agent then holds its own context in memory; call `agent.close()` when you are done. A mismatch between the prompt and the cache costs speed, never correctness. Models whose KV cache cannot shift fall back to rebuilding from a shorter prompt. See the docs guide *Keeping a chat inside the context window*.
 
 ### Multi-Token Prediction (MTP)
 
@@ -605,6 +643,38 @@ LlamaBridge.shutdownMtp()
 - MTP is active for streaming generation only (`generateStream` / `generateStreamWithContext` / `generateWithContextStream`). Non-streaming and JSON-constrained paths run the standard decode loop.
 - `shutdown()` also releases MTP resources automatically.
 - On WASM, `initMtp` always returns `false` (not supported).
+
+### LoRA Adapters
+
+A LoRA adapter is a small file (typically tens of MB) that changes the behaviour of a base model without shipping a second full copy of it. Train one with [Unsloth](https://github.com/unslothai/unsloth) or similar, convert it to GGUF, and apply it at runtime. Several adapters can share one base model, and you can switch between them without reloading.
+
+```kotlin
+// 1. Load the base model the adapter was trained on
+LlamaBridge.initGenerateModel(LlamaBridge.getModelPath("base-model-Q8_0.gguf"))
+
+// 2. Attach the adapter (handle >= 1, or -1 on failure)
+val handle = LlamaBridge.loadLoraAdapter(LlamaBridge.getModelPath("my-adapter.gguf"), scale = 1.0f)
+check(handle >= 0) { "Adapter did not load: wrong base model or not a LoRA GGUF?" }
+
+// 3. Use the API as before; the adapter is active everywhere, including LlamaSession
+val reply = LlamaBridge.generate("Hello!")
+
+// 4. Blend or switch off without reloading from disk
+LlamaBridge.setLoraAdapterScale(handle, 0.5f)
+LlamaBridge.setLoraAdapterScale(handle, 0f)       // plain base model
+
+// 5. Remove
+LlamaBridge.unloadLoraAdapter(handle)             // or LlamaBridge.clearLoraAdapters()
+```
+
+**Notes:**
+- Call after `initGenerateModel`. Loading a new model, or `shutdown()`, drops all adapters.
+- The adapter must have been trained for the same base model that is loaded.
+- Every change (load, rescale, unload) clears cached KV state, including every `LlamaSession`, because it was computed with the previous weights. The next turn re-reads the history. Changes also wait for running generations to stop.
+- Adapters apply to the main model, not to the MTP draft head. Output is still verified by the adapted model, so it stays correct.
+- **In the app:** open **Models → LoRA adapters**. Add an adapter with the **+** button (download from a URL) or the folder button (pick a `.gguf` file; not on web), then tap it to switch it on for the loaded text model. Switched-on adapters are remembered and applied again after the model reloads.
+- **On WASM** the work runs in the worker, so `loadLoraAdapter` returns a handle at once and a failed load shows up later (the handle stops working). `path` is an IndexedDB key: download the adapter first, like a model. It needs a `llamatik_wasm` build that exports the LoRA functions; rebuild the engine if the worker reports otherwise. Not run in a browser yet.
+- Full workflow, including exporting from Unsloth: [docs/UNSLOTH_TO_LLAMATIK.md](docs/UNSLOTH_TO_LLAMATIK.md).
 
 ### Model Metadata
 

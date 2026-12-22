@@ -75,8 +75,11 @@ actual class LlamaSession(private val handle: Long, actual val name: String) {
         return true
     }
 
-    /** The worker runs one request at a time and the native stream cannot be interrupted midway. */
-    actual fun cancel() {}
+    /**
+     * Stops the reply being generated. The worker runs one request at a time, so this ends whichever stream is
+     * running, which is this session's when it is the one streaming. The text produced so far stays in the cache.
+     */
+    actual fun cancel() = LlamaBridge.nativeCancelGenerate()
 
     actual fun close() {
         if (closed) return
