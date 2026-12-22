@@ -44,6 +44,7 @@ static bool load_wav_pcm16_mono_16k(const char* path, std::vector<float>& out) {
 
     std::fseek(f, 0, SEEK_END);
     const long fileSize = std::ftell(f);
+    if (fileSize < 0) { std::fclose(f); return false; }
     std::fseek(f, 0, SEEK_SET);
 
     auto read_u32 = [&](uint32_t& v) {
