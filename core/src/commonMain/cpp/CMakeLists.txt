@@ -52,17 +52,27 @@ endif()
 # Add llama.cpp as a subdirectory (builds ggml, llama, common, etc)
 add_subdirectory("${LLAMA_CPP_DIR}" "${CMAKE_BINARY_DIR}/llama")
 
+# Optional native components. Both default to ON; turn them off to build a smaller library
+# (set from Gradle with -Pllamatik.whisper=false / -Pllamatik.stableDiffusion=false).
+option(LLAMATIK_WHISPER "Build whisper.cpp speech-to-text support" ON)
+option(LLAMATIK_STABLE_DIFFUSION "Build stable-diffusion.cpp image/video generation support" ON)
+
 set(WHISPER_CPP_DIR "${CMAKE_SOURCE_DIR}/../../../../whisper.cpp")
 
-# whisper.cpp options
-set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
-set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
+if(LLAMATIK_WHISPER)
+    # whisper.cpp options
+    set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    set(WHISPER_BUILD_SERVER OFF CACHE BOOL "" FORCE)
 
-add_subdirectory("${WHISPER_CPP_DIR}" "${CMAKE_BINARY_DIR}/whisper")
+    add_subdirectory("${WHISPER_CPP_DIR}" "${CMAKE_BINARY_DIR}/whisper")
+else()
+    message(STATUS "whisper.cpp disabled (LLAMATIK_WHISPER=OFF)")
+endif()
 
 # stable-diffusion.cpp (repo-root submodule)
 set(STABLE_DIFFUSION_CPP_DIR "${CMAKE_SOURCE_DIR}/../../../../stable-diffusion.cpp")
+if(LLAMATIK_STABLE_DIFFUSION)
 set(SD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
 set(SD_BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
@@ -77,6 +87,9 @@ add_subdirectory("${STABLE_DIFFUSION_CPP_DIR}" "${CMAKE_BINARY_DIR}/stable-diffu
 set(SD_GGML_SHIM_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../../../cmake/llama-wrapper/sd_ggml_shim")
 target_include_directories(stable-diffusion BEFORE PRIVATE "${SD_GGML_SHIM_DIR}")
 target_sources(stable-diffusion PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../cmake/llama-wrapper/sd_ggml_shim.cpp")
+else()
+    message(STATUS "stable-diffusion.cpp disabled (LLAMATIK_STABLE_DIFFUSION=OFF)")
+endif()
 
 find_library(log-lib log)
 
@@ -186,9 +199,9 @@ add_library(
         SHARED
         llama_jni.cpp
         llama_embed.cpp
-        whisper_stt.cpp
-        whisper_jni.cpp
-        stable_diffusion_jni.cpp
+        $<$<BOOL:${LLAMATIK_WHISPER}>:whisper_stt.cpp>
+        $<$<BOOL:${LLAMATIK_WHISPER}>:whisper_jni.cpp>
+        $<$<BOOL:${LLAMATIK_STABLE_DIFFUSION}>:stable_diffusion_jni.cpp>
         multimodal_jni.cpp
         $<$<BOOL:${ANDROID}>:android_cpu_backend.cpp>
         $<TARGET_OBJECTS:mtmd_sources>
@@ -209,9 +222,9 @@ target_include_directories(
         ${LLAMA_CPP_DIR}/vendor
         ${LLAMA_CPP_DIR}/vendor/nlohmann
         ${LLAMA_CPP_DIR}/vendor/stb
-        ${WHISPER_CPP_DIR}
-        ${WHISPER_CPP_DIR}/include
-        ${STABLE_DIFFUSION_CPP_DIR}/include
+        $<$<BOOL:${LLAMATIK_WHISPER}>:${WHISPER_CPP_DIR}>
+        $<$<BOOL:${LLAMATIK_WHISPER}>:${WHISPER_CPP_DIR}/include>
+        $<$<BOOL:${LLAMATIK_STABLE_DIFFUSION}>:${STABLE_DIFFUSION_CPP_DIR}/include>
 )
 
 target_link_libraries(
@@ -219,10 +232,15 @@ target_link_libraries(
         PRIVATE
         llama
         vendor-hash
-        whisper
-        stable-diffusion
         ${log-lib}
 )
+
+if(LLAMATIK_WHISPER)
+    target_link_libraries(llama_jni PRIVATE whisper)
+endif()
+if(LLAMATIK_STABLE_DIFFUSION)
+    target_link_libraries(llama_jni PRIVATE stable-diffusion)
+endif()
 
 # Target renamed from 'common' to 'llama-common' in llama.cpp b9102 (commit 6990e2f1f)
 if(TARGET common)

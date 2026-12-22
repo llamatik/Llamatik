@@ -1,6 +1,7 @@
 package com.llamatik.app.android
 
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -13,6 +14,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import com.llamatik.app.MainApp
 import com.llamatik.app.common.model.theme.DarkThemeConfig
+import com.llamatik.app.feature.deeplink.HuggingFaceLink
+import com.llamatik.app.feature.deeplink.IncomingLinks
 import com.llamatik.app.feature.reviews.ReviewEntryPoint
 import com.llamatik.app.ui.theme.LlamatikTheme
 import io.github.vinceglb.filekit.FileKit
@@ -26,6 +29,10 @@ class MainActivity : ComponentActivity() {
         // Provide the current Activity to the shared review system.
         ReviewEntryPoint.setContext(this)
         FileKit.init(this)
+
+        // A link that started the app. Not on a recreation (rotation, theme change): the intent is the same
+        // one again and the link was already handled.
+        if (savedInstanceState == null) handleLink(intent)
 
         val uiState: MainActivityUiState by mutableStateOf(MainActivityUiState.Loading)
 
@@ -55,6 +62,30 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    /** A link opened while the app was already running (the activity is single-task). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleLink(intent)
+    }
+
+    /**
+     * Passes a `https://www.llamatik.com/open_from_hf` or `llamatik://` link to the shared code, which
+     * validates it (host, path and parameters); any other kind of intent is ignored here.
+     * The link is cleared from the intent afterwards so it is not handled twice, and a link replayed by
+     * the system when the app is reopened from the recent apps list is not handled at all.
+     */
+    private fun handleLink(intent: Intent?) {
+        val data = intent?.data ?: return
+        if (!isModelLinkScheme(data.scheme)) return
+        val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (!fromHistory) IncomingLinks.handle(data.toString())
+        intent.data = null
+    }
+
+    private fun isModelLinkScheme(scheme: String?): Boolean =
+        HuggingFaceLink.SCHEME.equals(scheme, ignoreCase = true) || HuggingFaceLink.WEB_SCHEME.equals(scheme, ignoreCase = true)
 
     private fun copyModelFromResources(
         context: Context,

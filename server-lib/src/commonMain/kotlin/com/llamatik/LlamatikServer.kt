@@ -132,6 +132,7 @@ private suspend fun PipelineContext<Unit, PipelineCall>.guard(config: LlamatikSe
         }
     }
 
+    call.attributes.put(ServerMetricsKey, metrics)
     metrics.started()
     try {
         proceed()

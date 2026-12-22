@@ -43,6 +43,24 @@ val extraCmakeArgs: List<String> =
         ?.filter { it.isNotBlank() }
         .orEmpty()
 
+// Optional native components. whisper.cpp (speech-to-text) and stable-diffusion.cpp (image/video
+// generation) are large; both are built by default. Exclude either one to get a smaller library:
+//   ./gradlew :core:assembleRelease -Pllamatik.whisper=false -Pllamatik.stableDiffusion=false
+// Env var fallbacks: LLAMATIK_WHISPER / LLAMATIK_STABLE_DIFFUSION (same precedent as
+// LLAMATIK_CMAKE_ARGS). The matching Kotlin APIs stay available but report failure at runtime
+// (initModel returns false, or the JNI call throws UnsatisfiedLinkError on Android/desktop).
+fun Project.featureFlag(property: String, env: String): Boolean =
+    (propString(property) ?: System.getenv(env))?.toBooleanStrictOrNull() ?: true
+
+val withWhisper: Boolean = featureFlag("llamatik.whisper", "LLAMATIK_WHISPER")
+val withStableDiffusion: Boolean = featureFlag("llamatik.stableDiffusion", "LLAMATIK_STABLE_DIFFUSION")
+
+// CMake switches consumed by every native build (Apple, desktop JNI, Android, WASM).
+val featureCmakeArgs: List<String> = listOf(
+    "-DLLAMATIK_WHISPER=${if (withWhisper) "ON" else "OFF"}",
+    "-DLLAMATIK_STABLE_DIFFUSION=${if (withStableDiffusion) "ON" else "OFF"}",
+)
+
 // Android arm64-v8a ships every ggml CPU variant (ARMv8.0 baseline through ARMv9.2 with dot
 // product, fp16, i8mm, SVE, SME) and selects the best one the device supports at runtime, so
 // modern phones use their faster int8/fp16 instructions while baseline devices keep working.
@@ -249,7 +267,7 @@ kotlin {
                         "-DLLAMA_CURL=OFF",
                         if (sdk == "iphonesimulator") "-DLLAMA_BUILD_BERT=ON" else "-DLLAMA_BUILD_BERT=OFF",
                         if (sdk == "iphonesimulator") "-DLLAMA_BUILD_EMBEDDERS=ON" else "-DLLAMA_BUILD_EMBEDDERS=OFF",
-                    ) + extraCmakeArgs
+                    ) + featureCmakeArgs + extraCmakeArgs
                 }
             }
 
@@ -471,6 +489,7 @@ kotlin {
                 args += listOf("-DCMAKE_SYSTEM_NAME=Darwin")
             }
 
+            args += featureCmakeArgs
             args += extraCmakeArgs
 
             commandLine(args)
@@ -525,7 +544,7 @@ kotlin {
                         cmakePath, "-S", desktopJniSourceDir.absolutePath, "-B", buildDir.absolutePath,
                         "-DCMAKE_BUILD_TYPE=Release", "-DCMAKE_POSITION_INDEPENDENT_CODE=ON",
                         "-DLLAMATIK_JNI_NAME=${variantName}",
-                    ) + extraCmakeArgs + variantArgs,
+                    ) + featureCmakeArgs + extraCmakeArgs + variantArgs,
                 )
             }
         }
@@ -696,6 +715,8 @@ kotlin {
 
             // extraCmakeArgs is intentionally not applied here: it exists mainly
             // for GPU backend flags, which do not apply to the Emscripten build.
+            // The optional-component switches do apply.
+            args += featureCmakeArgs
 
             commandLine(args)
         }
@@ -758,6 +779,7 @@ extensions.configure<LibraryExtension> {
         externalNativeBuild {
             cmake {
                 arguments += "-DLLAMATIK_ANDROID_CPU_VARIANTS=${if (androidCpuVariants) "ON" else "OFF"}"
+                arguments += featureCmakeArgs
                 arguments += extraCmakeArgs
             }
         }
