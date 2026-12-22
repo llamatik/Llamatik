@@ -77,6 +77,14 @@ void  llama_generate_continue_stream(const char *prompt,
 bool llama_mtp_init(const char *model_path, int draft_len);
 void llama_mtp_shutdown(void);
 
+// LoRA adapters (applied on top of the loaded generate model; must be called after llama_generate_init).
+// llama_lora_load returns a handle >= 1, or -1 on failure. A scale of 0 disables an adapter without unloading it.
+// Every change clears cached KV state, because it was computed with the previous weights.
+int  llama_lora_load(const char *path, float scale);
+bool llama_lora_set_scale(int id, float scale);
+bool llama_lora_unload(int id);
+void llama_lora_clear(void);
+
 // ================= Model metadata =================
 
 char       *llama_get_model_finetune_type(void);

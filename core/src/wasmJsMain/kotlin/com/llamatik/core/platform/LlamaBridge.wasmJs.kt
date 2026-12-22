@@ -272,6 +272,12 @@ actual object LlamaBridge {
     actual fun initMtp(modelPath: String, draftLen: Int): Boolean = false
     actual fun shutdownMtp() {}
 
+    // LoRA adapters are not supported in the browser build yet.
+    actual fun loadLoraAdapter(path: String, scale: Float): Int = -1
+    actual fun setLoraAdapterScale(handle: Int, scale: Float): Boolean = false
+    actual fun unloadLoraAdapter(handle: Int): Boolean = false
+    actual fun clearLoraAdapters() {}
+
     /**
      * Sampling settings travel with every request. The context size and batch are applied when the model is
      * (re)loaded: changing them makes the next request reload it. Threads, mmap, flash attention and GPU layers

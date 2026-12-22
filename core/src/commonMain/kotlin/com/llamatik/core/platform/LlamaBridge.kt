@@ -125,6 +125,35 @@ expect object LlamaBridge {
      */
     fun shutdownMtp()
 
+    // ===================== LoRA adapters =====================
+
+    /**
+     * Loads a LoRA adapter (GGUF, e.g. exported by Unsloth or llama.cpp's `convert_lora_to_gguf.py`)
+     * and applies it on top of the loaded generate model. Must be called after [initGenerateModel].
+     * The adapter must have been trained for the same base model that is loaded.
+     *
+     * Adapters can be stacked; each keeps its own [scale]. Loading, rescaling or unloading an
+     * adapter clears cached KV state (the main context and every [LlamaSession]), because the cache
+     * was computed with the previous weights. Calls wait for running generations to stop first.
+     * Adapters are dropped automatically when the model is reloaded or shut down.
+     *
+     * @param path  Path to the adapter `.gguf`.
+     * @param scale Strength of the adapter, 1.0 = as trained. 0.0 loads it disabled.
+     * @return A handle (>= 1) for the other LoRA calls, or -1 on failure (no model loaded,
+     *         file missing/invalid, or adapter trained for a different base model).
+     *         Always -1 on WASM, where LoRA is not supported.
+     */
+    fun loadLoraAdapter(path: String, scale: Float = 1.0f): Int
+
+    /** Changes the strength of a loaded adapter. `0f` disables it without unloading, so it can be swapped back cheaply. */
+    fun setLoraAdapterScale(handle: Int, scale: Float): Boolean
+
+    /** Detaches and frees a loaded adapter. Returns false if [handle] is unknown. */
+    fun unloadLoraAdapter(handle: Int): Boolean
+
+    /** Detaches and frees every loaded adapter, returning to the plain base model. */
+    fun clearLoraAdapters()
+
     fun shutdown()
 
     fun nativeCancelGenerate()

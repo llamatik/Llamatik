@@ -578,6 +578,19 @@ actual object LlamaBridge {
         llama_mtp_shutdown()
     }
 
+    actual fun loadLoraAdapter(path: String, scale: Float): Int {
+        val resolved = resolveExistingModelPath(path) ?: path
+        return llama_lora_load(resolved, scale)
+    }
+
+    actual fun setLoraAdapterScale(handle: Int, scale: Float): Boolean = llama_lora_set_scale(handle, scale)
+
+    actual fun unloadLoraAdapter(handle: Int): Boolean = llama_lora_unload(handle)
+
+    actual fun clearLoraAdapters() {
+        llama_lora_clear()
+    }
+
     actual fun updateGenerateParams(
         temperature: Float,
         maxTokens: Int,
