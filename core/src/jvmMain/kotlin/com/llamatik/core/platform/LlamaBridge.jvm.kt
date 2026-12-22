@@ -193,11 +193,16 @@ actual object LlamaBridge {
     private external fun nativeSessionStream(handle: Long, prompt: String, callback: GenStream)
     private external fun nativeSessionClearKv(handle: Long)
     private external fun nativeSessionCancel(handle: Long)
+    private external fun nativeSessionDiscard(handle: Long, keep: Int, count: Int): Boolean
+    private external fun nativeSessionTokenCount(handle: Long): Int
 
     internal fun sessionStreamBridge(handle: Long, prompt: String, callback: GenStream) =
         nativeSessionStream(handle, prompt, callback)
     internal fun sessionResetBridge(handle: Long) = nativeSessionClearKv(handle)
     internal fun sessionCancelBridge(handle: Long) = nativeSessionCancel(handle)
+    internal fun sessionDiscardBridge(handle: Long, keep: Int, count: Int) =
+        nativeSessionDiscard(handle, keep, count)
+    internal fun sessionTokenCountBridge(handle: Long) = nativeSessionTokenCount(handle)
     internal fun sessionCloseBridge(handle: Long) = nativeCloseSession(handle)
 
     actual fun createSession(name: String): LlamaSession? {
@@ -216,4 +221,14 @@ actual object LlamaBridge {
 
     actual fun shutdownMtp() = nativeShutdownMtp()
     private external fun nativeShutdownMtp()
+
+    actual fun loadLoraAdapter(path: String, scale: Float): Int = nativeLoadLoraAdapter(path, scale)
+    actual fun setLoraAdapterScale(handle: Int, scale: Float): Boolean = nativeSetLoraAdapterScale(handle, scale)
+    actual fun unloadLoraAdapter(handle: Int): Boolean = nativeUnloadLoraAdapter(handle)
+    actual fun clearLoraAdapters() = nativeClearLoraAdapters()
+
+    private external fun nativeLoadLoraAdapter(path: String, scale: Float): Int
+    private external fun nativeSetLoraAdapterScale(handle: Int, scale: Float): Boolean
+    private external fun nativeUnloadLoraAdapter(handle: Int): Boolean
+    private external fun nativeClearLoraAdapters()
 }

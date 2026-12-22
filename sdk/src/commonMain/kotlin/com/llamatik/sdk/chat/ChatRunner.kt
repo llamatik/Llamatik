@@ -24,11 +24,14 @@ object ChatRunner {
         contextTokens: Int = 4096,
         labels: PromptRenderer.Labels = PromptRenderer.Labels(),
         backend: InferenceBackend? = null,
+        managed: ManagedChatSession? = null,
         onDelta: (String) -> Unit,
         onComplete: (final: String) -> Unit,
         onError: (String) -> Unit,
     ): GenerationHandle {
-        val windowedMessages = windowHistory(messages, system, contextTokens, maxTokens)
+        // A managed session rebuilds from a history cut to half the context, so the next rebuild is a few turns away.
+        val windowBudget = if (managed != null && backend == null) contextTokens / 2 else contextTokens
+        val windowedMessages = windowHistory(messages, system, windowBudget, maxTokens)
         // The native chat template belongs to the model loaded in LlamaBridge, not to a custom backend.
         val nativePrompt = if (backend == null) buildNativePrompt(system, contexts, windowedMessages) else null
         val prompt: String
@@ -53,6 +56,8 @@ object ChatRunner {
         fun stopBackend() {
             val handle = backendHandle.compareAndExchange(null, StopPending)
             if (handle != null && handle !== StopPending) handle.cancel()
+            // A session decodes on this thread and does not return until it ends: cancel it natively.
+            managed?.requestStop()
         }
 
         val guard = object : GenStream {
@@ -95,6 +100,12 @@ object ChatRunner {
         }
 
         when {
+            managed != null && backend == null && session == null && nativePrompt != null -> {
+                val started = managed.stream(maxTokens, guard) { windowed ->
+                    buildNativePrompt(system, contexts, if (windowed) windowedMessages else messages)
+                }
+                if (!started) LlamaBridge.generateStream(prompt, guard)
+            }
             session != null -> session.stream(prompt, guard)
             backend != null -> {
                 val handle = backend.startStream(prompt, guard)

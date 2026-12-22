@@ -51,7 +51,7 @@ class CreateCalendarEventTool(
     override val metadata = ToolMetadata(
         category = ToolCategory.CALENDAR,
         capabilities = setOf(ToolCapability.CALENDAR_WRITE),
-        supportedPlatforms = setOf(SupportedPlatform.ANDROID, SupportedPlatform.IOS),
+        supportedPlatforms = setOf(SupportedPlatform.ANDROID, SupportedPlatform.IOS, SupportedPlatform.JVM),
         requiresConfirmation = false,
         riskLevel = RiskLevel.LOW.name,
     )
@@ -74,7 +74,7 @@ class CreateReminderTool(
     override val metadata = ToolMetadata(
         category = ToolCategory.REMINDER,
         capabilities = setOf(ToolCapability.REMINDER_CREATE),
-        supportedPlatforms = setOf(SupportedPlatform.ANDROID, SupportedPlatform.IOS),
+        supportedPlatforms = setOf(SupportedPlatform.ANDROID, SupportedPlatform.IOS, SupportedPlatform.JVM),
         requiresConfirmation = false,
         riskLevel = RiskLevel.LOW.name,
     )
@@ -204,10 +204,10 @@ class SearchContactsTool(
 ) : DelegatingToolDefinition(actionExecutor, supportedCheck) {
     override val id = "contacts.search"
     override val displayName = "Search Contacts"
-    override val description = "Searches for a contact by name."
+    override val description = "Finds a contact and returns their name and number. On Android the user picks the contact in the system picker."
     override val schema = ToolSchema(listOf(
-        ToolParameter("query", "string", "Name to search for"),
-        ToolParameter("limit", "string", "Max results", required = false, defaultValue = "5"),
+        ToolParameter("query", "string", "Name of the contact to look for", required = false),
+        ToolParameter("limit", "string", "Max results (ignored on Android, which returns the single picked contact)", required = false, defaultValue = "5"),
     ))
     override val metadata = ToolMetadata(
         category = ToolCategory.CONTACTS,

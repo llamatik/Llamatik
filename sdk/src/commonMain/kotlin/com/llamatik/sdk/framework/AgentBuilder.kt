@@ -41,6 +41,7 @@ class AgentBuilder {
     private var maxToolRounds: Int = 5
     private var backend: InferenceBackend? = null
     private var streamIdleTimeoutMs: Long = 120_000
+    private var reuseKvCache: Boolean = false
     private val toolRegistry = ToolRegistry()
 
     fun name(value: String) { name = value }
@@ -69,6 +70,13 @@ class AgentBuilder {
     /** Fails a turn if the backend is silent and never completes for [millis] ms. 0 disables. */
     fun streamIdleTimeoutMs(millis: Long) { streamIdleTimeoutMs = millis }
 
+    /**
+     * Keeps the KV cache between rounds and turns, decoding only what is new and evicting the oldest turns when the
+     * context fills up. Costs one extra context in memory per agent, so it is off by default. Call [Agent.close]
+     * when you are done with the agent. Has no effect together with [backend].
+     */
+    fun reuseKvCache(enabled: Boolean = true) { reuseKvCache = enabled }
+
     fun tools(block: ToolsScope.() -> Unit) {
         ToolsScope(toolRegistry).block()
     }
@@ -93,6 +101,7 @@ class AgentBuilder {
         executor = executor,
         maxToolRounds = maxToolRounds,
         backend = backend,
+        reuseKvCache = reuseKvCache,
         streamIdleTimeoutMs = streamIdleTimeoutMs,
     )
 }

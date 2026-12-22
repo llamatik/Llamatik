@@ -1,5 +1,6 @@
 package com.llamatik.util
 
+import com.llamatik.ServerMetricsKey
 import com.llamatik.api.OkResponse
 import com.llamatik.core.platform.GenStream
 import io.ktor.http.ContentType
@@ -272,9 +273,18 @@ internal suspend fun ApplicationCall.respondResumableStream(
     onAbandon: suspend () -> Unit,
     run: (GenStream) -> Unit,
 ) {
+    val metrics = attributes.getOrNull(ServerMetricsKey)
+    val tracked: (GenStream) -> Unit = if (metrics == null) run else { cb ->
+        val stream = metrics.track(cb)
+        try {
+            run(stream)
+        } finally {
+            stream.end()
+        }
+    }
     val streamId = streamIdOrNull()
     val lastEventId = request.headers[LAST_EVENT_ID_HEADER]?.toIntOrNull()?.coerceAtLeast(0) ?: 0
-    when (val attach = StreamSessions.attachOrStart(streamId, lastEventId, onAbandon, run)) {
+    when (val attach = StreamSessions.attachOrStart(streamId, lastEventId, onAbandon, tracked)) {
         Attach.Gone -> respond(HttpStatusCode.Gone, "Stream expired")
         is Attach.Session -> {
             response.headers.append(STREAM_ID_HEADER, attach.session.id)

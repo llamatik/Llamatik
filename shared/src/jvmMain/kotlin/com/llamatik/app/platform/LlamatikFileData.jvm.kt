@@ -215,3 +215,29 @@ private fun sanitizeFileName(input: String): String {
         else -> "tmp_$cleaned"
     }
 }
+
+actual object ModelStorage {
+    actual val isSupported: Boolean = true
+
+    actual fun modelsDirectory(): String? = modelsDirJvm().absolutePath
+
+    actual fun size(path: String): Long = File(path).takeIf { it.isFile }?.length() ?: 0L
+
+    actual fun exists(path: String): Boolean = File(path).isFile
+
+    actual fun append(path: String, bytes: ByteArray) {
+        val file = File(path)
+        file.parentFile?.mkdirs()
+        java.io.FileOutputStream(file, true).use { it.write(bytes) }
+    }
+
+    actual fun delete(path: String): Boolean {
+        val file = File(path)
+        return !file.exists() || file.delete()
+    }
+
+    actual fun deleteFolderIfEmpty(path: String) {
+        val dir = File(path)
+        if (dir.isDirectory && dir.list().isNullOrEmpty()) dir.delete()
+    }
+}

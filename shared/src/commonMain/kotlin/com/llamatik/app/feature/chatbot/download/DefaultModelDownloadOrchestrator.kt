@@ -1,6 +1,7 @@
 package com.llamatik.app.feature.chatbot.download
 
 import com.llamatik.app.feature.chatbot.model.LlamaModel
+import com.llamatik.app.feature.chatbot.model.isSplit
 import com.llamatik.app.feature.chatbot.repositories.ModelsRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
@@ -13,6 +14,12 @@ class DefaultModelDownloadOrchestrator(
 
     override fun download(model: LlamaModel): Flow<DownloadEvent> = channelFlow {
         trySend(DownloadEvent.Progress(0))
+
+        if (model.isSplit) {
+            val firstShard = modelsRepository.downloadSplitModel(model) { percent -> trySend(DownloadEvent.Progress(percent)) }
+            trySend(DownloadEvent.Completed(firstShard))
+            return@channelFlow
+        }
 
         val fileName = model.url.substringAfterLast("/").substringBeforeLast(".")
         val file = modelsRepository.downloadFileAndSave(

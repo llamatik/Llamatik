@@ -63,6 +63,12 @@ expect class EmbeddedServer(store: HostDeviceStore, isLocalBusy: () -> Boolean) 
     val activeRequests: StateFlow<Int>
     val totalRequests: StateFlow<Long>
 
+    /** Speed of the generation running for other devices right now, in tokens per second; 0 when idle. */
+    val tokensPerSecond: StateFlow<Float>
+
+    /** Average speed of the last generation served; 0 until one has been. */
+    val lastTokensPerSecond: StateFlow<Float>
+
     fun start(config: HostConfig)
     fun stop()
 

@@ -22,6 +22,8 @@ data class ShareDeviceState(
     val devices: List<ApprovedDeviceInfo> = emptyList(),
     val activeRequests: Int = 0,
     val totalRequests: Long = 0,
+    val tokensPerSecond: Float = 0f,
+    val lastTokensPerSecond: Float = 0f,
     val textModelName: String? = null,
     val embeddingModelName: String? = null,
 ) {
@@ -51,6 +53,12 @@ class ShareDeviceViewModel(
                     )
                 }
             }.collect {}
+        }
+        screenModelScope.launch {
+            combine(server.tokensPerSecond, server.lastTokensPerSecond) { live, last -> live to last }
+                .collect { (live, last) ->
+                    _state.update { it.copy(tokensPerSecond = live, lastTokensPerSecond = last) }
+                }
         }
         screenModelScope.launch {
             combine(LoadedModels.generation, LoadedModels.embedding) { g, e -> g to e }
