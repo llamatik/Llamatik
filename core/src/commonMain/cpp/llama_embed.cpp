@@ -115,9 +115,15 @@ static constexpr int      kPlatformGpuLayers = 99;
 #else
 static constexpr int      kPlatformGpuLayers = 0;
 #endif
-// gpu_layers value from llama_generate_set_params that keeps kPlatformGpuLayers.
+// gpu_layers value from llama_generate_set_params that keeps each loader's platform default.
 static constexpr int      kGpuLayersPlatformDefault = -2;
-static std::atomic<int>   g_gpu_layers{kPlatformGpuLayers};
+// As the caller set it; read through gpu_layers_or.
+static std::atomic<int>   g_gpu_layers{kGpuLayersPlatformDefault};
+
+static int gpu_layers_or(int platform_default) {
+    const int layers = g_gpu_layers.load(std::memory_order_relaxed);
+    return layers == kGpuLayersPlatformDefault ? platform_default : layers;
+}
 
 // Session / KV bookkeeping
 static std::vector<llama_token> gen_session_tokens;
@@ -269,7 +275,7 @@ static llama_model *load_model_with_fallback(const char *path) {
     if (!final_path || !final_path[0] || !fs_exists_safe(fs_from_utf8(final_path))) return nullptr;
 
     llama_model_params mp = llama_model_default_params();
-    mp.n_gpu_layers = g_gpu_layers.load(std::memory_order_relaxed);
+    mp.n_gpu_layers = gpu_layers_or(kPlatformGpuLayers);
 
 #if TARGET_OS_SIMULATOR
     // iOS Simulator does not support Metal — force CPU-only loading
@@ -1439,8 +1445,13 @@ void llama_generate_set_params(float temperature,
     g_use_mmap.store(use_mmap,             std::memory_order_relaxed);
     g_flash_attention.store(flash_attention, std::memory_order_relaxed);
     g_batch_size.store(batch_size,         std::memory_order_relaxed);
-    g_gpu_layers.store(gpu_layers == kGpuLayersPlatformDefault ? kPlatformGpuLayers : gpu_layers,
-                       std::memory_order_relaxed);
+    g_gpu_layers.store(gpu_layers,         std::memory_order_relaxed);
+}
+
+// For the multimodal loaders, which keep their own platform default. Not in llama_embed.h,
+// so cinterop does not expose it to Kotlin.
+int llamatik_gpu_layers_or(int platform_default) {
+    return gpu_layers_or(platform_default);
 }
 
 // ===================== KV session support =====================
@@ -1725,7 +1736,7 @@ bool llama_mtp_init(const char *model_path, int draft_len) {
 
     llama_model_params mparams = llama_model_default_params();
     mparams.load_mode    = g_use_mmap.load(std::memory_order_relaxed) ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
-    mparams.n_gpu_layers = g_gpu_layers.load(std::memory_order_relaxed);
+    mparams.n_gpu_layers = gpu_layers_or(kPlatformGpuLayers);
     g_mtp_model = llama_model_load_from_file(model_path, mparams);
     if (!g_mtp_model) return false;
 

@@ -12,6 +12,10 @@
 #include <cstdarg>
 #include <memory>
 
+// From llama_embed.cpp: the gpu_layers value set through llama_generate_set_params, or
+// platform_default when the caller kept the default.
+extern "C" int llamatik_gpu_layers_or(int platform_default);
+
 // Returns the byte length of the longest valid UTF-8 prefix of [data, data+len).
 // Trailing incomplete multi-byte sequences are excluded.
 static size_t utf8_complete_prefix_len(const char *data, size_t len) {
@@ -295,6 +299,7 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
     VLMI("initModel: loading model %s", modelPath ? modelPath : "(null)");
 
     llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = llamatik_gpu_layers_or(mparams.n_gpu_layers);
     llama_model *new_model = llama_model_load_from_file(modelPath, mparams);
 
     if (!new_model) {
@@ -321,7 +326,7 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
     VLMI("initModel: loading mmproj %s", mmprojPath ? mmprojPath : "(null)");
 
     struct mtmd_context_params mctx_params = mtmd_context_params_default();
-    mctx_params.use_gpu       = true;
+    mctx_params.use_gpu       = mparams.n_gpu_layers != 0;
     mctx_params.print_timings = false;
     mctx_params.n_threads     = 4;
     mctx_params.warmup        = false;
