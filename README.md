@@ -167,7 +167,7 @@ Designed for **privacy-first**, **offline-capable**, and **cross-platform** AI a
 - ✅ Model metadata introspection (`getModelFinetuneType` — base vs instruction-tuned)
 - ✅ Chat template introspection & rendering (`getModelChatTemplate` / `applyChatTemplate`)
 - ✅ Fine-grained sampling controls (temperature, top-k, top-p, repeat penalty, max tokens)
-- ✅ **Multi-Token Prediction (MTP)** — speculative drafting for faster generation (Qwen3.5, GLM-4)
+- ✅ **Multi-Token Prediction (MTP)** — speculative drafting (Qwen3.5, GLM-4)
 - ✅ **LoRA adapters** — load, stack, rescale and hot-swap fine-tuned adapters (e.g. trained with Unsloth) on top of one base model; see [docs/UNSLOTH_TO_LLAMATIK.md](docs/UNSLOTH_TO_LLAMATIK.md)
 - ✅ **Vision / Multimodal (VLM)** — on-device image analysis via `MultimodalBridge` (SmolVLM, LLaVA, and more)
 
@@ -607,21 +607,23 @@ ChatRunner.stream(managed = chat, messages = history, contextTokens = 4096, /* c
 
 ### Multi-Token Prediction (MTP)
 
-MTP is a speculative decoding technique where a lightweight **draft head** — embedded directly in the same GGUF file — predicts several tokens ahead. The trunk model then verifies all drafts in a single batched forward pass and accepts the ones that match. This delivers a throughput boost (typically 1.5–2.5× on CPU) with **no change in output quality**.
+MTP is a speculative decoding technique where a lightweight **draft head** — embedded directly in the same GGUF file — predicts several tokens ahead. The trunk model then verifies all drafts in a single batched forward pass and accepts the ones that match, with **no change in output quality**.
 
-Supported model families: **Qwen3.5**, **Qwen3.5-MoE**, **GLM-4** (and others with `nextn_predict_layers` in their GGUF metadata).
+Whether it is faster depends on the model and the device: drafting takes time, and it pays off only when enough drafts are accepted. Measure before you turn it on. On an M1 Max, Qwen3.5-0.8B generated 200 tokens more slowly with MTP than without it, both on the CPU (3.3 s vs 2.2 s) and on Metal (1.4 s vs 1.2 s).
+
+Supported model families: **Qwen3.5**, **Qwen3.5-MoE**, **GLM-4** (and others with `nextn_predict_layers` in their GGUF metadata). The GGUF must also keep the MTP layers (`blk.N.nextn.*` tensors). Some conversions drop them, and some publishers ship them only in separate MTP builds.
 
 ```kotlin
-val modelPath = LlamaBridge.getModelPath("Qwen3.5-1.7B-Instruct-Q4_K_M.gguf")
+val modelPath = LlamaBridge.getModelPath("Qwen3.5-2B-Q4_K_M.gguf")
 
 // 1. Load the trunk model as usual
 LlamaBridge.initGenerateModel(modelPath)
 
-// 2. Enable MTP — pass the same GGUF, the library loads only the MTP layers
+// 2. Enable MTP — pass the same GGUF; it is loaded a second time for the draft context
 //    draftLen: max speculative tokens per step (1–8 recommended, default 3)
 val mtpReady = LlamaBridge.initMtp(modelPath, draftLen = 3)
 if (!mtpReady) {
-    println("Model does not contain MTP layers — running without speculative drafting.")
+    println("MTP could not be enabled — running without speculative drafting.")
 }
 
 // 3. Use the API exactly as before — MTP is transparent
@@ -640,6 +642,8 @@ LlamaBridge.shutdownMtp()
 
 **Notes:**
 - `initMtp` must be called **after** `initGenerateModel` because the trunk context must already exist.
+- `initMtp` loads the whole GGUF again, not only the MTP layers, so the model's memory use grows while MTP is on.
+- `initMtp` returns `false` when the model has no MTP layers or its draft context cannot be created, for example when there is not enough memory. Generation then runs without MTP.
 - MTP is active for streaming generation only (`generateStream` / `generateStreamWithContext` / `generateWithContextStream`). Non-streaming and JSON-constrained paths run the standard decode loop.
 - `shutdown()` also releases MTP resources automatically.
 - On WASM, `initMtp` always returns `false` (not supported).
