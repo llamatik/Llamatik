@@ -1770,6 +1770,7 @@ static void lora_apply_all_and_reset_kv() {
 }
 
 int llama_lora_load(const char *path, float scale) {
+    LLAMATIK_ENTER_OR(return -1);
     if (!path) return -1;
     std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
     if (!gen_model || !gen_ctx) return -1;
@@ -1790,6 +1791,7 @@ int llama_lora_load(const char *path, float scale) {
 }
 
 bool llama_lora_set_scale(int id, float scale) {
+    LLAMATIK_ENTER_OR(return false);
     std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
     if (!gen_model || !gen_ctx) return false;
     auto teardown = gen_begin_teardown();
@@ -1810,6 +1812,7 @@ bool llama_lora_set_scale(int id, float scale) {
 }
 
 bool llama_lora_unload(int id) {
+    LLAMATIK_ENTER_OR(return false);
     std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
     if (!gen_model || !gen_ctx) return false;
     auto teardown = gen_begin_teardown();
@@ -1830,6 +1833,7 @@ bool llama_lora_unload(int id) {
 }
 
 void llama_lora_clear(void) {
+    LLAMATIK_ENTER_OR(return);
     std::lock_guard<std::mutex> lifecycle_lk(g_gen_lifecycle_mutex);
     if (!gen_model || !gen_ctx) return;
     auto teardown = gen_begin_teardown();
@@ -2105,6 +2109,7 @@ void llama_session_reset(int64_t handle) {
 }
 
 bool llama_session_discard(int64_t handle, int keep, int count) {
+    LLAMATIK_ENTER_OR(return false);
     EmbedSessionState *ss = session_get(handle);
     if (!ss || !ss->ctx) return false;
     std::lock_guard<std::mutex> run_lk(ss->run_mutex);
