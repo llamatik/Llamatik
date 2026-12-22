@@ -177,6 +177,43 @@ Java_com_llamatik_core_platform_LlamaBridge_nativeShutdownMtp(
 }
 
 // =============================================================================
+//  LoRA adapters
+// =============================================================================
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeLoadLoraAdapter(
+        JNIEnv *env, jobject, jstring jPath, jfloat scale) {
+    const char *path = jPath ? env->GetStringUTFChars(jPath, nullptr) : nullptr;
+    if (!path) return -1;
+    int id = -1;
+    try { id = llama_lora_load(path, (float)scale); } catch (...) { id = -1; }
+    env->ReleaseStringUTFChars(jPath, path);
+    return (jint)id;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeSetLoraAdapterScale(
+        JNIEnv * /*env*/, jobject, jint id, jfloat scale) {
+    return llama_lora_set_scale((int)id, (float)scale) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeUnloadLoraAdapter(
+        JNIEnv * /*env*/, jobject, jint id) {
+    return llama_lora_unload((int)id) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeClearLoraAdapters(
+        JNIEnv * /*env*/, jobject) {
+    llama_lora_clear();
+}
+
+// =============================================================================
 //  Text generation (blocking)
 // =============================================================================
 

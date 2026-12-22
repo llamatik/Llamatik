@@ -168,6 +168,7 @@ Designed for **privacy-first**, **offline-capable**, and **cross-platform** AI a
 - ✅ Chat template introspection & rendering (`getModelChatTemplate` / `applyChatTemplate`)
 - ✅ Fine-grained sampling controls (temperature, top-k, top-p, repeat penalty, max tokens)
 - ✅ **Multi-Token Prediction (MTP)** — speculative drafting for faster generation (Qwen3.5, GLM-4)
+- ✅ **LoRA adapters** — load, stack, rescale and hot-swap fine-tuned adapters (e.g. trained with Unsloth) on top of one base model; see [docs/UNSLOTH_TO_LLAMATIK.md](docs/UNSLOTH_TO_LLAMATIK.md)
 - ✅ **Vision / Multimodal (VLM)** — on-device image analysis via `MultimodalBridge` (SmolVLM, LLaVA, and more)
 
 ### 🎙 Speech-to-Text (`com.llamatik:core` · whisper.cpp)
@@ -475,6 +476,12 @@ expect object LlamaBridge {
     // Multi-Token Prediction (MTP) — speculative drafting
     fun initMtp(modelPath: String, draftLen: Int = 3): Boolean  // enable MTP; same GGUF as generation model
     fun shutdownMtp()                                 // disable MTP; generation continues without it
+
+    // LoRA adapters (call after initGenerateModel)
+    fun loadLoraAdapter(path: String, scale: Float = 1.0f): Int  // adapter handle (>= 1), or -1 on failure
+    fun setLoraAdapterScale(handle: Int, scale: Float): Boolean  // 0f disables without unloading
+    fun unloadLoraAdapter(handle: Int): Boolean
+    fun clearLoraAdapters()                           // back to the plain base model
 }
 
 interface GenStream {
@@ -636,6 +643,38 @@ LlamaBridge.shutdownMtp()
 - MTP is active for streaming generation only (`generateStream` / `generateStreamWithContext` / `generateWithContextStream`). Non-streaming and JSON-constrained paths run the standard decode loop.
 - `shutdown()` also releases MTP resources automatically.
 - On WASM, `initMtp` always returns `false` (not supported).
+
+### LoRA Adapters
+
+A LoRA adapter is a small file (typically tens of MB) that changes the behaviour of a base model without shipping a second full copy of it. Train one with [Unsloth](https://github.com/unslothai/unsloth) or similar, convert it to GGUF, and apply it at runtime. Several adapters can share one base model, and you can switch between them without reloading.
+
+```kotlin
+// 1. Load the base model the adapter was trained on
+LlamaBridge.initGenerateModel(LlamaBridge.getModelPath("base-model-Q8_0.gguf"))
+
+// 2. Attach the adapter (handle >= 1, or -1 on failure)
+val handle = LlamaBridge.loadLoraAdapter(LlamaBridge.getModelPath("my-adapter.gguf"), scale = 1.0f)
+check(handle >= 0) { "Adapter did not load: wrong base model or not a LoRA GGUF?" }
+
+// 3. Use the API as before; the adapter is active everywhere, including LlamaSession
+val reply = LlamaBridge.generate("Hello!")
+
+// 4. Blend or switch off without reloading from disk
+LlamaBridge.setLoraAdapterScale(handle, 0.5f)
+LlamaBridge.setLoraAdapterScale(handle, 0f)       // plain base model
+
+// 5. Remove
+LlamaBridge.unloadLoraAdapter(handle)             // or LlamaBridge.clearLoraAdapters()
+```
+
+**Notes:**
+- Call after `initGenerateModel`. Loading a new model, or `shutdown()`, drops all adapters.
+- The adapter must have been trained for the same base model that is loaded.
+- Every change (load, rescale, unload) clears cached KV state, including every `LlamaSession`, because it was computed with the previous weights. The next turn re-reads the history. Changes also wait for running generations to stop.
+- Adapters apply to the main model, not to the MTP draft head. Output is still verified by the adapted model, so it stays correct.
+- **In the app:** open **Models → LoRA adapters**. Add an adapter with the **+** button (download from a URL) or the folder button (pick a `.gguf` file; not on web), then tap it to switch it on for the loaded text model. Switched-on adapters are remembered and applied again after the model reloads.
+- **On WASM** the work runs in the worker, so `loadLoraAdapter` returns a handle at once and a failed load shows up later (the handle stops working). `path` is an IndexedDB key: download the adapter first, like a model. It needs a `llamatik_wasm` build that exports the LoRA functions; rebuild the engine if the worker reports otherwise. Not run in a browser yet.
+- Full workflow, including exporting from Unsloth: [docs/UNSLOTH_TO_LLAMATIK.md](docs/UNSLOTH_TO_LLAMATIK.md).
 
 ### Model Metadata
 

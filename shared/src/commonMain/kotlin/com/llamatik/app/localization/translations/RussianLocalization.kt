@@ -259,6 +259,10 @@ internal object RussianLocalization : Localization {
 
     override val downloadFromUrl = "Скачать по URL"
     override val importFromFile = "Импортировать из файла"
+    override val loraAdapterModels = "LoRA-адаптеры"
+    override val loraAdaptersHint = "Адаптеры меняют поведение загруженной текстовой модели. Каждый должен быть создан для этой же базовой модели. Сначала загрузите текстовую модель, затем включите адаптер."
+    override val loraNeedsGenerateModel = "Сначала загрузите текстовую модель, затем включите адаптер."
+    override val loraLoadFailed = "Не удалось загрузить адаптер. Скорее всего, он создан для другой базовой модели."
     override val importFromFileUnsupported = "Эта платформа не может загружать модели по локальному пути к файлу."
     override val modelUrlLabel = "URL модели"
     override val modelNameLabel = "Название модели"

@@ -258,6 +258,10 @@ internal object HindiLocalization : Localization {
 
     override val downloadFromUrl = "URL से डाउनलोड करें"
     override val importFromFile = "फ़ाइल से आयात करें"
+    override val loraAdapterModels = "LoRA एडाप्टर"
+    override val loraAdaptersHint = "एडाप्टर लोड किए गए टेक्स्ट मॉडल के व्यवहार को बदलते हैं। हर एडाप्टर उसी बेस मॉडल के लिए बना होना चाहिए। पहले एक टेक्स्ट मॉडल लोड करें, फिर एडाप्टर चालू करें।"
+    override val loraNeedsGenerateModel = "पहले एक टेक्स्ट मॉडल लोड करें, फिर एडाप्टर चालू करें।"
+    override val loraLoadFailed = "एडाप्टर लोड नहीं हो सका। शायद यह किसी दूसरे बेस मॉडल के लिए बना है।"
     override val importFromFileUnsupported = "यह प्लेटफ़ॉर्म स्थानीय फ़ाइल पथ से मॉडल लोड नहीं कर सकता।"
     override val modelUrlLabel = "मॉडल URL"
     override val modelNameLabel = "मॉडल का नाम"

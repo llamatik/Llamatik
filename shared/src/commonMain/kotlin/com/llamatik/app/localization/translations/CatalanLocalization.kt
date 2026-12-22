@@ -259,6 +259,10 @@ internal object CatalanLocalization : Localization {
 
     override val downloadFromUrl = "Descarregar des d'URL"
     override val importFromFile = "Importa des d'un fitxer"
+    override val loraAdapterModels = "Adaptadors LoRA"
+    override val loraAdaptersHint = "Els adaptadors canvien el comportament del model de text carregat. Cadascun ha d'estar fet per al mateix model base. Carrega primer un model de text i després activa un adaptador."
+    override val loraNeedsGenerateModel = "Carrega primer un model de text i després activa l'adaptador."
+    override val loraLoadFailed = "No s'ha pogut carregar l'adaptador. Probablement es va crear per a un altre model base."
     override val importFromFileUnsupported = "Aquesta plataforma no pot carregar models des d'una ruta de fitxer local."
     override val modelUrlLabel = "URL del model"
     override val modelNameLabel = "Nom del model"

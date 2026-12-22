@@ -377,6 +377,59 @@ function handleSessionMessage(m) {
   }
 }
 
+// ---- LoRA adapters. The adapter file is copied out of IndexedDB into the virtual file system like a model,
+// loaded by the engine, and deleted again: llama.cpp copies the weights, so the file is not needed afterwards
+// and would only hold memory in the tab. The caller picks the handle (m.sessionId), as for sessions. ----
+
+async function handleLoraMessage(m) {
+  const rid = m.requestId;
+  const fail = (msg) => {
+    post({ type: "error", requestId: rid, error: msg });
+    post({ type: "done", requestId: rid });
+  };
+
+  if (currentRequestId != null) {
+    fail("Cannot change LoRA adapters during active generation");
+    return;
+  }
+  const names = ["_llamatik_lora_load", "_llamatik_lora_set_scale", "_llamatik_lora_unload", "_llamatik_lora_clear"];
+  // Older llamatik_wasm builds do not export the LoRA functions; report it instead of throwing.
+  if (names.some((n) => typeof Module[n] !== "function")) {
+    fail("This llamatik_wasm build does not support LoRA adapters. Rebuild the engine.");
+    return;
+  }
+
+  const handle = m.sessionId | 0;
+  const scale = Number.isFinite(m.scale) ? m.scale : 1;
+  let ok = false;
+  let error = "";
+
+  if (m.type === "lora_load") {
+    const fsPath = String(m.adapterFsPath || "");
+    try {
+      await loadFileFromIdb(String(m.prompt || ""), fsPath);
+      ok = Module.ccall("llamatik_lora_load", "number", ["string", "number", "number"], [fsPath, scale, handle]) === 1;
+      if (!ok) error = "Adapter did not load: no model loaded, or it was trained for a different base model.";
+    } catch (e) {
+      error = String(e && e.message ? e.message : e);
+    } finally {
+      try { Module.FS.unlink(fsPath); } catch (_) {}
+    }
+  } else if (m.type === "lora_set_scale") {
+    ok = Module.ccall("llamatik_lora_set_scale", "number", ["number", "number"], [handle, scale]) === 1;
+    if (!ok) error = "Unknown LoRA adapter";
+  } else if (m.type === "lora_unload") {
+    ok = Module.ccall("llamatik_lora_unload", "number", ["number"], [handle]) === 1;
+    if (!ok) error = "Unknown LoRA adapter";
+  } else {
+    Module.ccall("llamatik_lora_clear", null, [], []);
+    ok = true;
+  }
+
+  if (!ok) post({ type: "error", requestId: rid, error });
+  post({ type: "done", requestId: rid });
+}
+
 // ---- Persisted KV state (per chat). Blobs live in the existing "chunks"/"meta" IndexedDB stores under a
 // "kv:" prefix, so the database schema does not change and model keys can never collide with them. ----
 
@@ -549,6 +602,11 @@ async function handleMessage(ev) {
 
     if (m.type === "state_save" || m.type === "state_load") {
       await handleStateMessage(m);
+      return;
+    }
+
+    if (typeof m.type === "string" && m.type.startsWith("lora_")) {
+      await handleLoraMessage(m);
       return;
     }
 

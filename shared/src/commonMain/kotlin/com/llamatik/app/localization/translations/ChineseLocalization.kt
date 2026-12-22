@@ -260,6 +260,10 @@ internal object ChineseLocalization : Localization {
 
     override val downloadFromUrl = "从URL下载"
     override val importFromFile = "从文件导入"
+    override val loraAdapterModels = "LoRA 适配器"
+    override val loraAdaptersHint = "适配器会改变已加载文本模型的行为。每个适配器必须是为同一个基础模型制作的。请先加载文本模型，再启用适配器。"
+    override val loraNeedsGenerateModel = "请先加载文本模型，再启用适配器。"
+    override val loraLoadFailed = "适配器加载失败。它可能是为其他基础模型制作的。"
     override val importFromFileUnsupported = "此平台无法从本地文件路径加载模型。"
     override val modelUrlLabel = "模型URL"
     override val modelNameLabel = "模型名称"

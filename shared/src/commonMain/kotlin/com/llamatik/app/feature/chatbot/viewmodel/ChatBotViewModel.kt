@@ -126,6 +126,7 @@ private const val MAX_DEFAULT_LOOKUPS = 4
 private const val PRIVACY_CHATBOT_VIEWED_KEY = "privacy_chatbot_viewed_key"
 private const val INITIAL_DOWNLOAD_REQUESTED_KEY = "initial_download_requested_key"
 private const val USER_SKIPPED_SETUP_KEY = "user_skipped_setup_key"
+private const val LORA_ACTIVE_ADAPTERS_KEY = "lora_active_adapters"
 private const val DEFAULT_SYSTEM_PROMPT = """
 You are Llamatik, a privacy-first local AI assistant running fully on-device.
 Be clear, honest, and concise. Always reply in the same language the user is writing in. Never switch languages mid-response.
@@ -674,9 +675,12 @@ class ChatBotViewModel(
                             ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels + resolved)
                             ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels + resolved)
                             ModelCategory.Embed -> s.copy(embedModels = s.embedModels + resolved)
+                            ModelCategory.Lora -> s.copy(loraModels = s.loraModels + resolved)
                         }
                     }
                     _state.value = s
+                    // The text model may have loaded before the adapter list was known.
+                    if (_state.value.isGenerateModelLoaded && loraHandles.isEmpty()) reapplyLoraAdapters()
                 }
                 .onFailure { Logger.e(it) { "LlamaVM - failed to load custom URL models" } }
 
@@ -804,7 +808,7 @@ class ChatBotViewModel(
                 }
             )
 
-            val loaded = LlamaBridge.initGenerateModel(persistedPath)
+            val loaded = initGenerateModelWithAdapters(persistedPath)
             if (loaded) {
                 getModelsUseCase.saveLastGenerateModelName(defaultModel.name)
                 _state.value = _state.value.copy(
@@ -946,7 +950,7 @@ class ChatBotViewModel(
             if (!path.isNullOrEmpty()) {
                 Logger.d("LlamaVM - initGenerateModel $path")
                 kvCacheValid = false
-                val isLoaded = LlamaBridge.initGenerateModel(path)
+                val isLoaded = initGenerateModelWithAdapters(path)
                 startedGeneratorPath = if (isLoaded) path else null
                 if (isLoaded) {
                     getModelsUseCase.saveLastGenerateModelName(model.name)
@@ -1712,7 +1716,7 @@ class ChatBotViewModel(
                         // Auto-initialize generate model if none is loaded yet
                         val isGenerateModel = _state.value.generateModels.any { it.url == url }
                         if (isGenerateModel && !_state.value.isGenerateModelLoaded && persistedPath.isNotBlank()) {
-                            val loaded = LlamaBridge.initGenerateModel(persistedPath)
+                            val loaded = initGenerateModelWithAdapters(persistedPath)
                             if (loaded) {
                                 getModelsUseCase.saveLastGenerateModelName(model.name)
                                 _state.value = _state.value.copy(
@@ -1836,7 +1840,7 @@ class ChatBotViewModel(
                 }
                 val name = file.name.substringBeforeLast('.')
                 val alreadyAdded = (_state.value.generateModels + _state.value.embedModels + _state.value.sttModels +
-                    _state.value.stableDiffusionModels + _state.value.vlmModels).any { it.name == name }
+                    _state.value.stableDiffusionModels + _state.value.vlmModels + _state.value.loraModels).any { it.name == name }
                 if (alreadyAdded) return@launch
 
                 val model = LlamaModel(
@@ -1856,6 +1860,7 @@ class ChatBotViewModel(
                         ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels + model)
                         ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels + model)
                         ModelCategory.Embed -> s.copy(embedModels = s.embedModels + model)
+                        ModelCategory.Lora -> s.copy(loraModels = s.loraModels + model)
                     }
                 }
             } catch (t: Throwable) {
@@ -1873,6 +1878,7 @@ class ChatBotViewModel(
             ModelCategory.StableDiffusion -> _state.value.stableDiffusionModels.any { it.url == url }
             ModelCategory.Vlm -> _state.value.vlmModels.any { it.url == url }
             ModelCategory.Embed -> _state.value.embedModels.any { it.url == url }
+            ModelCategory.Lora -> _state.value.loraModels.any { it.url == url }
         }
         if (existsInCategory) return
 
@@ -1892,6 +1898,7 @@ class ChatBotViewModel(
                 ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels + model)
                 ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels + model)
                 ModelCategory.Embed -> s.copy(embedModels = s.embedModels + model)
+                ModelCategory.Lora -> s.copy(loraModels = s.loraModels + model)
             }
         }
 
@@ -1920,6 +1927,7 @@ class ChatBotViewModel(
                                 ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels.map { if (it.url == url) updatedModel else it })
                                 ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels.map { if (it.url == url) updatedModel else it })
                                 ModelCategory.Embed -> s.copy(embedModels = s.embedModels.map { if (it.url == url) updatedModel else it })
+                                ModelCategory.Lora -> s.copy(loraModels = s.loraModels.map { if (it.url == url) updatedModel else it })
                             }
                         }
 
@@ -1976,6 +1984,7 @@ class ChatBotViewModel(
                 ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels.withModel())
                 ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels.withModel())
                 ModelCategory.Embed -> s.copy(embedModels = s.embedModels.withModel())
+                ModelCategory.Lora -> s.copy(loraModels = s.loraModels.withModel())
             }
         }
     }
@@ -1983,7 +1992,7 @@ class ChatBotViewModel(
     private suspend fun autoLoadCustomModel(model: LlamaModel, path: String, category: ModelCategory) {
         when (category) {
             ModelCategory.Generate -> {
-                val loaded = LlamaBridge.initGenerateModel(path)
+                val loaded = initGenerateModelWithAdapters(path)
                 if (loaded) {
                     getModelsUseCase.saveLastGenerateModelName(model.name)
                     _state.update { s -> s.copy(selectedGenerateModelName = model.name, isGenerateModelLoaded = true) }
@@ -2030,6 +2039,9 @@ class ChatBotViewModel(
             }
             ModelCategory.Vlm -> {
                 // VLM requires a companion mmproj model — skip auto-load
+            }
+            ModelCategory.Lora -> {
+                // An adapter is switched on by the user, once it matches the loaded text model
             }
         }
     }
@@ -2125,6 +2137,7 @@ class ChatBotViewModel(
                     }
                     getModelsUseCase.deleteModelPath(LlamaModel(name = "${model.name}_mmproj", url = "", sizeMb = 0))
                 }
+                if (_state.value.loraModels.any { it.name == model.name }) removeLoraAdapter(model.name)
                 val isCustom = model.source == ModelSource.CustomUrlDownload || model.source == ModelSource.UserImported
                 // Local files have a blank URL, so they must be matched by name.
                 val isSame = { it: LlamaModel ->
@@ -2141,6 +2154,8 @@ class ChatBotViewModel(
                         else _state.value.stableDiffusionModels.map { if (isSame(it)) it.copy(fileName = null, localPath = null) else it },
                     vlmModels = if (isCustom) _state.value.vlmModels.filterNot(isSame)
                         else _state.value.vlmModels.map { if (isSame(it)) it.copy(fileName = null, localPath = null, mmprojLocalPath = null) else it },
+                    loraModels = if (isCustom) _state.value.loraModels.filterNot(isSame)
+                        else _state.value.loraModels.map { if (isSame(it)) it.copy(fileName = null, localPath = null) else it },
                     selectedSttModelName = if (_state.value.selectedSttModelName == model.name) null else _state.value.selectedSttModelName,
                     isSttModelLoaded = if (_state.value.selectedSttModelName == model.name) false else _state.value.isSttModelLoaded,
                     selectedStableDiffusionModelName = if (_state.value.selectedStableDiffusionModelName == model.name) null else _state.value.selectedStableDiffusionModelName,
@@ -2180,7 +2195,13 @@ class ChatBotViewModel(
                     ModelCategory.Stt -> WhisperBridge.release()
                     ModelCategory.StableDiffusion -> StableDiffusionBridge.release()
                     ModelCategory.Vlm -> MultimodalBridge.release()
+                    ModelCategory.Lora -> removeLoraAdapter(model.name)
                 }
+            }
+            if (category == ModelCategory.Generate || category == ModelCategory.Embed) {
+                // Shutting the model down drops its adapters. The chosen ones stay saved for the next load.
+                loraHandles.clear()
+                _state.update { it.copy(activeLoraAdapterNames = emptySet()) }
             }
             _state.update { s ->
                 when (category) {
@@ -2206,9 +2227,82 @@ class ChatBotViewModel(
                         isVlmModelLoaded = if (s.selectedVlmModelName == model.name) false else s.isVlmModelLoaded,
                         vlmCapabilities = if (s.selectedVlmModelName == model.name) MultimodalCapabilities.NONE else s.vlmCapabilities,
                     )
+                    ModelCategory.Lora -> s
                 }
             }
         }
+    }
+
+    // ---- LoRA adapters ----
+    // The engine drops adapters whenever it loads a model, so the chosen ones are saved by name and applied again
+    // after every generate-model load (see [initGenerateModelWithAdapters]).
+
+    /** Adapter name -> engine handle, for the adapters applied to the loaded text model. */
+    private val loraHandles = mutableMapOf<String, Int>()
+
+    private fun savedLoraAdapterNames(): Set<String> =
+        settings.getString(LORA_ACTIVE_ADAPTERS_KEY, "").split('\n').filter { it.isNotBlank() }.toSet()
+
+    private fun persistActiveLoraAdapters(names: Set<String>) {
+        settings.putString(LORA_ACTIVE_ADAPTERS_KEY, names.joinToString("\n"))
+    }
+
+    /** Loads the text model, then applies the adapters the user had switched on. */
+    private fun initGenerateModelWithAdapters(path: String): Boolean {
+        val loaded = LlamaBridge.initGenerateModel(path)
+        loraHandles.clear()
+        _state.update { it.copy(activeLoraAdapterNames = emptySet()) }
+        if (loaded) reapplyLoraAdapters()
+        return loaded
+    }
+
+    private fun reapplyLoraAdapters() {
+        val wanted = savedLoraAdapterNames()
+        if (wanted.isEmpty()) return
+        val applied = mutableSetOf<String>()
+        for (model in _state.value.loraModels.filter { it.name in wanted }) {
+            val path = resolveAndMigratePath(model)
+            if (path.isNullOrBlank()) continue
+            val handle = LlamaBridge.loadLoraAdapter(path, 1f)
+            if (handle >= 0) {
+                loraHandles[model.name] = handle
+                applied += model.name
+            } else {
+                Logger.w { "LlamaVM - LoRA adapter ${model.name} does not match the loaded model" }
+            }
+        }
+        kvCacheValid = false
+        _state.update { it.copy(activeLoraAdapterNames = applied) }
+    }
+
+    /** Switches an adapter on for the loaded text model. */
+    fun onLoraAdapterSelected(model: LlamaModel) {
+        screenModelScope.launch(AppDispatchersIO) {
+            val localization = getCurrentLocalization()
+            if (!_state.value.isGenerateModelLoaded) {
+                _sideEffects.trySend(ChatBotSideEffects.OnImportFailed(localization.loraNeedsGenerateModel))
+                return@launch
+            }
+            if (loraHandles.containsKey(model.name)) return@launch
+            val path = resolveAndMigratePath(model)
+            val handle = if (path.isNullOrBlank()) -1 else LlamaBridge.loadLoraAdapter(path, 1f)
+            if (handle < 0) {
+                _sideEffects.trySend(ChatBotSideEffects.OnImportFailed(localization.loraLoadFailed))
+                return@launch
+            }
+            loraHandles[model.name] = handle
+            kvCacheValid = false
+            persistActiveLoraAdapters(savedLoraAdapterNames() + model.name)
+            _state.update { it.copy(activeLoraAdapterNames = it.activeLoraAdapterNames + model.name) }
+        }
+    }
+
+    /** Switches an adapter off and forgets that the user wanted it. The file stays. */
+    private fun removeLoraAdapter(name: String) {
+        loraHandles.remove(name)?.let { LlamaBridge.unloadLoraAdapter(it) }
+        kvCacheValid = false
+        persistActiveLoraAdapters(savedLoraAdapterNames() - name)
+        _state.update { it.copy(activeLoraAdapterNames = it.activeLoraAdapterNames - name) }
     }
 
     fun onSpeak(text: String) {
@@ -2233,7 +2327,8 @@ class ChatBotViewModel(
                         _state.value.embedModels +
                         _state.value.sttModels +
                         _state.value.stableDiffusionModels +
-                        _state.value.vlmModels)
+                        _state.value.vlmModels +
+                        _state.value.loraModels)
                     .filter { it.source != ModelSource.UserImported } // never touch user's own files
                     .distinctBy { it.url }
 
@@ -2254,8 +2349,14 @@ class ChatBotViewModel(
 
                 vectorStore = null
 
+                runCatching { LlamaBridge.clearLoraAdapters() }
+                loraHandles.clear()
+                persistActiveLoraAdapters(emptySet())
+
                 _state.update { s ->
                     s.copy(
+                        loraModels = s.loraModels.map { if (it.source == ModelSource.UserImported) it else it.copy(localPath = null, fileName = null) },
+                        activeLoraAdapterNames = emptySet(),
                         generateModels = s.generateModels.map { if (it.source == ModelSource.UserImported) it else it.copy(localPath = null, fileName = null) },
                         embedModels = s.embedModels.map { if (it.source == ModelSource.UserImported) it else it.copy(localPath = null, fileName = null) },
                         sttModels = s.sttModels.map { if (it.source == ModelSource.UserImported) it else it.copy(localPath = null, fileName = null) },
@@ -2951,7 +3052,7 @@ class ChatBotViewModel(
     /** Loads [path] unless that exact model is already live natively (a recreated ViewModel must not reload it). */
     private suspend fun loadGeneratorOnce(path: String): Boolean = generatorLoadMutex.withLock {
         if (startedGeneratorPath == path) return@withLock true
-        val loaded = LlamaBridge.initGenerateModel(path)
+        val loaded = initGenerateModelWithAdapters(path)
         startedGeneratorPath = if (loaded) path else null
         loaded
     }
@@ -2968,7 +3069,7 @@ class ChatBotViewModel(
         Logger.w("ChatBotViewModel") { "Agent: generator not ready, reloading ${model.name}" }
         _state.value = _state.value.copy(isGenerateModelLoading = true)
         kvCacheValid = false
-        val loaded = LlamaBridge.initGenerateModel(path)
+        val loaded = initGenerateModelWithAdapters(path)
         startedGeneratorPath = if (loaded) path else null
         _state.value = _state.value.copy(
             selectedGenerateModelName = if (loaded) model.name else _state.value.selectedGenerateModelName,
@@ -3570,6 +3671,9 @@ data class ChatBotState(
     // Names of SD models where all required companion files have been downloaded
     val sdCompanionsReady: Set<String> = emptySet(),
     val vlmModels: List<LlamaModel> = emptyList(),
+    // LoRA adapters the user added, and the names of the ones applied to the loaded text model right now
+    val loraModels: List<LlamaModel> = emptyList(),
+    val activeLoraAdapterNames: Set<String> = emptySet(),
     val isEmbedModelLoaded: Boolean = false,
     val isGenerateModelLoaded: Boolean = false,
     val isGenerateModelLoading: Boolean = false,

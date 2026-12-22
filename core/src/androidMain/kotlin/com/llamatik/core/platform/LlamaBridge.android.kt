@@ -205,4 +205,14 @@ actual object LlamaBridge {
 
     actual fun shutdownMtp() = nativeShutdownMtp()
     private external fun nativeShutdownMtp()
+
+    actual fun loadLoraAdapter(path: String, scale: Float): Int = nativeLoadLoraAdapter(path, scale)
+    actual fun setLoraAdapterScale(handle: Int, scale: Float): Boolean = nativeSetLoraAdapterScale(handle, scale)
+    actual fun unloadLoraAdapter(handle: Int): Boolean = nativeUnloadLoraAdapter(handle)
+    actual fun clearLoraAdapters() = nativeClearLoraAdapters()
+
+    private external fun nativeLoadLoraAdapter(path: String, scale: Float): Int
+    private external fun nativeSetLoraAdapterScale(handle: Int, scale: Float): Boolean
+    private external fun nativeUnloadLoraAdapter(handle: Int): Boolean
+    private external fun nativeClearLoraAdapters()
 }

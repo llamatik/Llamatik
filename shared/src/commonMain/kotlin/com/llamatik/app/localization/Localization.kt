@@ -232,6 +232,10 @@ interface Localization {
 
     val downloadFromUrl: String
     val importFromFile: String
+    val loraAdapterModels: String
+    val loraAdaptersHint: String
+    val loraNeedsGenerateModel: String
+    val loraLoadFailed: String
     val importFromFileUnsupported: String
     val modelUrlLabel: String
     val modelNameLabel: String

@@ -258,6 +258,10 @@ internal object PersianLocalization : Localization {
 
     override val downloadFromUrl = "دانلود از URL"
     override val importFromFile = "وارد کردن از فایل"
+    override val loraAdapterModels = "آداپتورهای LoRA"
+    override val loraAdaptersHint = "آداپتورها رفتار مدل متنی بارگذاری‌شده را تغییر می‌دهند. هر آداپتور باید برای همان مدل پایه ساخته شده باشد. ابتدا یک مدل متنی بارگذاری کنید، سپس آداپتور را روشن کنید."
+    override val loraNeedsGenerateModel = "ابتدا یک مدل متنی بارگذاری کنید، سپس آداپتور را روشن کنید."
+    override val loraLoadFailed = "آداپتور بارگذاری نشد. احتمالاً برای مدل پایه دیگری ساخته شده است."
     override val importFromFileUnsupported = "این پلتفرم نمی‌تواند مدل‌ها را از مسیر فایل محلی بارگذاری کند."
     override val modelUrlLabel = "URL مدل"
     override val modelNameLabel = "نام مدل"
