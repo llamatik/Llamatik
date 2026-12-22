@@ -33,9 +33,14 @@ if(EMSCRIPTEN)
   target_compile_options(llama PRIVATE -include "${CMAKE_CURRENT_LIST_DIR}/compat/int64_c_fix.h")
 endif()
 
+# Optional native components. Both default to ON; turn them off to build a smaller library
+# (set from Gradle with -Pllamatik.whisper=false / -Pllamatik.stableDiffusion=false).
+option(LLAMATIK_WHISPER "Build whisper.cpp speech-to-text support" ON)
+option(LLAMATIK_STABLE_DIFFUSION "Build stable-diffusion.cpp image/video generation support" ON)
+
 # ---- whisper.cpp optional ----
 set(HAVE_WHISPER OFF)
-if(EXISTS "${WHISPER_CPP_DIR}/CMakeLists.txt")
+if(LLAMATIK_WHISPER AND EXISTS "${WHISPER_CPP_DIR}/CMakeLists.txt")
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   set(WHISPER_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(WHISPER_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -48,7 +53,7 @@ endif()
 
 # ---- stable-diffusion.cpp optional ----
 set(HAVE_SD OFF)
-if(EXISTS "${SD_CPP_DIR}/CMakeLists.txt")
+if(LLAMATIK_STABLE_DIFFUSION AND EXISTS "${SD_CPP_DIR}/CMakeLists.txt")
   set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
   set(SD_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(SD_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -224,6 +229,6 @@ target_link_options(llamatik_wasm PRIVATE
 
   "-sFORCE_FILESYSTEM=1"
 
-  "-sEXPORTED_FUNCTIONS=[_malloc,_free,_llamatik_llama_init_generate,_llamatik_llama_session_prompt,_llamatik_llama_session_continue,_llamatik_llama_session_reset,_llamatik_llama_generate,_llamatik_llama_generate_continue,_llamatik_llama_generate_stream,_llamatik_llama_generate_continue_stream,_llamatik_free_string,_llamatik_vlm_init,_llamatik_vlm_analyze_stream,_llamatik_vlm_cancel,_llamatik_vlm_release]"
+  "-sEXPORTED_FUNCTIONS=[_malloc,_free,_llamatik_llama_init_generate,_llamatik_llama_init_generate_ex,_llamatik_gen_set_params,_llamatik_gen_begin,_llamatik_gen_begin_chat,_llamatik_gen_begin_json,_llamatik_gen_step,_llamatik_gen_finish,_llamatik_llama_session_prompt,_llamatik_llama_session_continue,_llamatik_llama_session_reset,_llamatik_llama_state_save,_llamatik_llama_state_load,_llamatik_llama_generate,_llamatik_llama_generate_continue,_llamatik_llama_generate_stream,_llamatik_llama_generate_continue_stream,_llamatik_free_string,_llamatik_session_create,_llamatik_session_close,_llamatik_session_reset,_llamatik_session_token_count,_llamatik_session_can_shift,_llamatik_session_discard,_llamatik_session_stream,_llamatik_lora_load,_llamatik_lora_set_scale,_llamatik_lora_unload,_llamatik_lora_clear,_llamatik_vlm_init,_llamatik_vlm_analyze_stream,_llamatik_vlm_cancel,_llamatik_vlm_release]"
   "-sEXPORTED_RUNTIME_METHODS=[ccall,cwrap,UTF8ToString,stringToUTF8,lengthBytesUTF8,FS,HEAPU8]"
 )

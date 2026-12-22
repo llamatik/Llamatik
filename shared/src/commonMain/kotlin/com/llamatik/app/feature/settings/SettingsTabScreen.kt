@@ -237,6 +237,14 @@ class SettingsTabScreen : Screen {
                             )
                         }
 
+                        if (state.isAgentEnabled) {
+                            Spacer(Modifier.size(16.dp))
+                            WebSearchSettingsSection(state, viewModel, localization)
+                        }
+
+                        Spacer(Modifier.size(16.dp))
+                        KvCacheSettingsSection(state, viewModel, localization)
+
                         if (onOpenServerSettings != null || onOpenShareDevice != null) {
                             SettingsSectionHeader(localization.settingsSectionConnectivity)
                         }

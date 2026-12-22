@@ -159,6 +159,12 @@ class ModelsTabScreen : Screen {
                     selectedName = state.selectedVlmModelName,
                     onClick = { navigator.push(ModelCatalogScreen(ModelCatalogType.Vlm)) }
                 )
+                Spacer(Modifier.height(8.dp))
+                ModelCategoryRow(
+                    title = localization.loraAdapterModels,
+                    selectedName = state.activeLoraAdapterNames.takeIf { it.isNotEmpty() }?.joinToString(", "),
+                    onClick = { navigator.push(ModelCatalogScreen(ModelCatalogType.Lora)) }
+                )
             }
         }
     }

@@ -410,3 +410,38 @@ private fun sanitizeFileName(input: String): String {
     out = out.take(64)
     return out
 }
+
+@OptIn(ExperimentalForeignApi::class)
+actual object ModelStorage {
+    actual val isSupported: Boolean = true
+
+    actual fun modelsDirectory(): String? = modelsDirIos().path
+
+    actual fun size(path: String): Long {
+        val fm = NSFileManager.defaultManager
+        if (!fm.fileExistsAtPath(path)) return 0L
+        val attrs = fm.attributesOfItemAtPath(path, null)
+        return (attrs?.get(NSFileSize) as? NSNumber)?.longLongValue ?: 0L
+    }
+
+    actual fun exists(path: String): Boolean = NSFileManager.defaultManager.fileExistsAtPath(path)
+
+    actual fun append(path: String, bytes: ByteArray) {
+        val parent = path.substringBeforeLast('/', "")
+        if (parent.isNotEmpty()) {
+            NSFileManager.defaultManager.createDirectoryAtPath(parent, withIntermediateDirectories = true, attributes = null, error = null)
+        }
+        writeNSDataToFile(path, byteArrayToNSData(bytes), append = true)
+    }
+
+    actual fun delete(path: String): Boolean {
+        val fm = NSFileManager.defaultManager
+        return !fm.fileExistsAtPath(path) || fm.removeItemAtPath(path, error = null)
+    }
+
+    actual fun deleteFolderIfEmpty(path: String) {
+        val fm = NSFileManager.defaultManager
+        val contents = fm.contentsOfDirectoryAtPath(path, error = null)
+        if (contents != null && contents.isEmpty()) fm.removeItemAtPath(path, error = null)
+    }
+}

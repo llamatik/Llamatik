@@ -2,7 +2,6 @@ package com.llamatik.sdk.assistant
 
 import co.touchlab.kermit.Logger
 import com.llamatik.core.platform.LlamaBridge
-import com.llamatik.core.platform.LlamaSession
 import com.llamatik.core.platform.MultimodalBridge
 import com.llamatik.core.platform.MultimodalCapabilities
 import com.llamatik.core.platform.SdControlType
@@ -16,9 +15,11 @@ import com.llamatik.sdk.chat.ChatMessage
 import com.llamatik.sdk.chat.ChatRunner
 import com.llamatik.sdk.chat.ChatSession
 import com.llamatik.sdk.chat.Gemma3
+import com.llamatik.sdk.chat.ManagedChatSession
 import com.llamatik.sdk.chat.PersistedAuthor
 import com.llamatik.sdk.chat.PersistedChatMessage
 import com.llamatik.sdk.chat.PromptTemplate
+import com.llamatik.sdk.chat.asPort
 import com.llamatik.sdk.download.DownloadEvent
 import com.llamatik.sdk.download.ModelDownloadOrchestrator
 import com.llamatik.sdk.model.GenerateSettings
@@ -76,7 +77,20 @@ class Assistant(
     @Volatile var visibleAiLabel: Boolean = false
 
     @Volatile private var activeRequestId: String? = null
-    @Volatile private var activeSession: LlamaSession? = null
+
+    /**
+     * Reuse the KV cache across turns, decoding only the new messages and evicting the oldest turns when the
+     * context fills up. On by default. Turn it off to go back to re-reading the whole history every turn,
+     * which uses one context less. See [ManagedChatSession].
+     */
+    @Volatile var reuseKvCache: Boolean = true
+        set(value) {
+            field = value
+            if (!value) releaseChatSession()
+        }
+
+    @Volatile private var managedChat: ManagedChatSession? = null
+    @Volatile private var managedChatContext: Int = 0
 
     private val downloadJobs = mutableMapOf<String, Job>()
     private var currentChatId: String? = null
@@ -144,6 +158,7 @@ class Assistant(
             .onSuccess { models ->
                 for (model in models) {
                     val path = pathResolver.resolve(model) ?: continue
+                    releaseChatSession()
                     val loaded = LlamaBridge.initGenerateModel(path)
                     if (loaded) {
                         _state.update { it.copy(selectedGenerateModelName = model.name, isGenerateModelLoaded = true) }
@@ -185,6 +200,7 @@ class Assistant(
                 _events.trySend(AssistantEvent.GenerateModelLoadError)
                 return@launch
             }
+            releaseChatSession()
             val loaded = LlamaBridge.initGenerateModel(path)
             if (loaded) {
                 _state.update { it.copy(selectedGenerateModelName = model.name, isGenerateModelLoaded = true) }
@@ -296,6 +312,7 @@ class Assistant(
 
                         val isGenerateModel = _state.value.generateModels.any { it.url == url }
                         if (isGenerateModel && !_state.value.isGenerateModelLoaded && persistedPath.isNotBlank()) {
+                            releaseChatSession()
                             val loaded = LlamaBridge.initGenerateModel(persistedPath)
                             if (loaded) {
                                 _state.update { it.copy(selectedGenerateModelName = model.name, isGenerateModelLoaded = true) }
@@ -454,6 +471,8 @@ class Assistant(
                 s.copy(generateModels = s.generateModels.updatePath(url, persistedPath))
             }
 
+            releaseChatSession()
+
             val loaded = LlamaBridge.initGenerateModel(persistedPath)
             if (loaded) {
                 _state.update { it.copy(selectedGenerateModelName = defaultModel.name, isGenerateModelLoaded = true, isInitialSetup = false, initialSetupProgress = 100) }
@@ -547,9 +566,6 @@ class Assistant(
                     val requestId = Random.nextLong().toString()
                     activeRequestId = requestId
 
-                    activeSession?.close()
-                    activeSession = null
-
                     val acc = StringBuilder()
                     var completed = false
                     val priorBotTexts = chatHistory.filter { it.role == ChatMessage.Role.Assistant }.map { it.content }
@@ -557,6 +573,7 @@ class Assistant(
 
                     try {
                         ChatRunner.stream(
+                            managed = chatSession(),
                             system = resolveSystemPrompt(systemPrompt, languageHint),
                             messages = chatHistory,
                             template = currentGenerateTemplate(),
@@ -614,7 +631,6 @@ class Assistant(
                             }
                         )
                     } finally {
-                        activeSession = null
                         persistConversationIfNeeded()
                         if (activeRequestId == null) _state.update { it.copy(isGenerating = false) }
                     }
@@ -681,10 +697,8 @@ class Assistant(
                     val settings = _state.value.generateSettings
                     val priorBotTexts = chatHistory.filter { it.role == ChatMessage.Role.Assistant }.map { it.content }
 
-                    activeSession?.close()
-                    activeSession = null
-
                     ChatRunner.stream(
+                        managed = chatSession(),
                         system = resolveSystemPrompt(systemPrompt, languageHint),
                         contexts = listOf(compact),
                         messages = chatHistory,
@@ -728,9 +742,7 @@ class Assistant(
                             _state.update { it.copy(isGenerating = false) }
                         }
                     )
-                    activeSession = null
                 } catch (t: Throwable) {
-                    activeSession = null
                     emitBot(errorMessage)
                     _events.trySend(AssistantEvent.LoadError)
                     _events.trySend(AssistantEvent.ScrollToBottom)
@@ -1181,9 +1193,7 @@ class Assistant(
 
     fun stopGeneration() {
         if (!_state.value.isGenerating && activeRequestId == null) return
-        activeSession?.cancel()
-        activeSession?.close()
-        activeSession = null
+        managedChat?.requestStop()
         LlamaBridge.nativeCancelGenerate()
         activeRequestId = null
         _state.update { it.copy(isGenerating = false) }
@@ -1267,9 +1277,8 @@ class Assistant(
 
     fun dispose() {
         activeRequestId = null
-        activeSession?.cancel()
-        activeSession?.close()
-        activeSession = null
+        managedChat?.requestStop()
+        releaseChatSession()
         _state.update { it.copy(isGenerating = false) }
         LlamaBridge.shutdown()
     }
@@ -1277,6 +1286,22 @@ class Assistant(
     // endregion
 
     // region — Private helpers
+
+    /** The chat session that keeps the KV cache between turns, or `null` if disabled or unavailable. */
+    private fun chatSession(): ManagedChatSession? {
+        if (!reuseKvCache) return null
+        val contextLength = _state.value.generateSettings.contextLength
+        managedChat?.takeIf { managedChatContext == contextLength }?.let { return it }
+        releaseChatSession()
+        val session = LlamaBridge.createSession("assistant") ?: return null
+        managedChatContext = contextLength
+        return ManagedChatSession(session.asPort(), contextLength).also { managedChat = it }
+    }
+
+    private fun releaseChatSession() {
+        managedChat?.close()
+        managedChat = null
+    }
 
     private fun updateDownload(url: String, transform: (DownloadState) -> DownloadState) {
         val current = _state.value.downloadStates
