@@ -18,6 +18,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -154,10 +155,13 @@ class ResumableDownloadTest {
     @Test
     fun `it gives up after the allowed attempts and says why`() = runTest {
         val sink = MemorySink()
-        val error = assertFailsWith<IllegalStateException> {
+        val error = assertFails {
             client(sink) { _, _ -> cutAfter(500) }.downloadResumable(url, sink, maxAttempts = 3, pause = {})
         }
-        assertTrue(error.message.orEmpty().contains("BUFFER_UNDERFLOW") || error.message.orEmpty().contains("Connection closed"), error.message)
+        // Ktor throws the channel's cause either as it is or wrapped in ClosedByteChannelException,
+        // depending on timing, so look for the reason anywhere in the cause chain.
+        val reasons = generateSequence(error) { it.cause }.mapNotNull { it.message }.toList()
+        assertTrue(reasons.any { "BUFFER_UNDERFLOW" in it || "Connection closed" in it }, reasons.toString())
         assertEquals(3, seen.size)
     }
 
