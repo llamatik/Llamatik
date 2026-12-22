@@ -73,6 +73,8 @@ actual object AppStorage {
         out
     }
 
+    actual fun absolutePath(relativePath: String): String = resolveUrl(relativePath).path!!
+
     actual fun exists(relativePath: String): Boolean {
         val url = resolveUrl(relativePath)
         return NSFileManager.defaultManager.fileExistsAtPath(url.path!!)

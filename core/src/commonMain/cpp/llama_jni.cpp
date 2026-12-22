@@ -157,11 +157,11 @@ Java_com_llamatik_core_platform_LlamaBridge_embed(
     const char *s = env->GetStringUTFChars(input, nullptr);
     if (!s) return make_empty_float_array(env);
 
-    float *emb = llama_embed(s);
+    int dim = 0;
+    float *emb = llama_embed_ex(s, &dim);
     env->ReleaseStringUTFChars(input, s);
     if (!emb) return make_empty_float_array(env);
 
-    const int dim = llama_embedding_size();
     if (dim <= 0) { llama_free_embedding(emb); return make_empty_float_array(env); }
 
     jfloatArray result = env->NewFloatArray(dim);
@@ -191,6 +191,43 @@ JNIEXPORT void JNICALL
 Java_com_llamatik_core_platform_LlamaBridge_nativeShutdownMtp(
         JNIEnv * /*env*/, jobject) {
     llama_mtp_shutdown();
+}
+
+// =============================================================================
+//  LoRA adapters
+// =============================================================================
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeLoadLoraAdapter(
+        JNIEnv *env, jobject, jstring jPath, jfloat scale) {
+    const char *path = jPath ? env->GetStringUTFChars(jPath, nullptr) : nullptr;
+    if (!path) return -1;
+    int id = -1;
+    try { id = llama_lora_load(path, (float)scale); } catch (...) { id = -1; }
+    env->ReleaseStringUTFChars(jPath, path);
+    return (jint)id;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeSetLoraAdapterScale(
+        JNIEnv * /*env*/, jobject, jint id, jfloat scale) {
+    return llama_lora_set_scale((int)id, (float)scale) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeUnloadLoraAdapter(
+        JNIEnv * /*env*/, jobject, jint id) {
+    return llama_lora_unload((int)id) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT void JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeClearLoraAdapters(
+        JNIEnv * /*env*/, jobject) {
+    llama_lora_clear();
 }
 
 // =============================================================================
@@ -494,6 +531,20 @@ Java_com_llamatik_core_platform_LlamaBridge_nativeSessionClearKv(
 }
 
 extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeSessionDiscard(
+        JNIEnv * /*env*/, jobject, jlong handle, jint keep, jint count) {
+    return llama_session_discard((int64_t)handle, (int)keep, (int)count) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C"
+JNIEXPORT jint JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeSessionTokenCount(
+        JNIEnv * /*env*/, jobject, jlong handle) {
+    return (jint)llama_session_n_past((int64_t)handle);
+}
+
+extern "C"
 JNIEXPORT void JNICALL
 Java_com_llamatik_core_platform_LlamaBridge_nativeSessionCancel(
         JNIEnv * /*env*/, jobject, jlong handle) {
@@ -569,4 +620,11 @@ Java_com_llamatik_core_platform_LlamaBridge_shutdown(
         JNIEnv * /*env*/, jobject) {
     llama_embed_free();
     llama_generate_free();
+}
+
+extern "C"
+JNIEXPORT jboolean JNICALL
+Java_com_llamatik_core_platform_LlamaBridge_nativeBeginShutdown(
+        JNIEnv * /*env*/, jobject, jint timeout_ms) {
+    return llama_begin_shutdown((int)timeout_ms) ? JNI_TRUE : JNI_FALSE;
 }

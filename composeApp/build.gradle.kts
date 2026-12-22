@@ -291,6 +291,22 @@ compose.desktop {
             macOS {
                 bundleID = "com.llamatik.app"
                 iconFile.set(project.file("src/desktopMain/resources/icons/mac/Llamatik.icns"))
+                // Registers llamatik:// so "Use this model, Llamatik" on Hugging Face opens the app.
+                infoPlist {
+                    extraKeysRawXml = """
+                        <key>CFBundleURLTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>com.llamatik.app</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array>
+                                    <string>llamatik</string>
+                                </array>
+                            </dict>
+                        </array>
+                    """.trimIndent()
+                }
             }
             windows {
                 shortcut = true          // Desktop shortcut
@@ -406,11 +422,18 @@ val wasmEngineFromLibrary = project(":core")
 val wasmEngineTargetDir = project.layout.projectDirectory
     .dir("src/wasmJsMain/resources/kotlin/llamatik_wasm")
 
+// The worker is source that lives in :core. It is copied here, never edited here, so the app cannot end up
+// with an older worker than the engine it was built with.
+val wasmWorkerFromCore = project(":core").layout.projectDirectory
+    .file("src/wasmJsMain/resources/kotlin/llamatik_wasm/llamatik_worker.mjs")
+
 val copyLlamatikEngineToWasmResources by tasks.registering(Copy::class) {
     dependsOn(":core:buildLlamatikWasm")
 
-    from(wasmEngineFromLibrary)
-    include("llamatik_wasm.mjs", "llamatik_wasm.wasm")
+    from(wasmEngineFromLibrary) {
+        include("llamatik_wasm.mjs", "llamatik_wasm.wasm")
+    }
+    from(wasmWorkerFromCore)
 
     into(wasmEngineTargetDir)
 

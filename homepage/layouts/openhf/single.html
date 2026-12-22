@@ -1,0 +1,50 @@
+{{ define "main" }}
+<section class="wrap blog-hero">
+  <p class="eyebrow">{{ i18n "ohf_eyebrow" }}</p>
+  <h1 class="blog-title dlp-title">{{ i18n "ohf_title" }}</h1>
+  <p class="lead">{{ i18n "ohf_lead" }}</p>
+</section>
+
+<div class="wrap dlp ohf" data-i18n-any-file="{{ i18n "ohf_any_file" }}">
+  {{- /* Filled in by js/open-from-hf.js from the query string, with textContent only. */ -}}
+  <section class="dlp-sec ohf-card" id="ohfModel" hidden>
+    <dl class="ohf-meta">
+      <div><dt>{{ i18n "ohf_model" }}</dt><dd id="ohfRepo" dir="ltr"></dd></div>
+      <div><dt>{{ i18n "ohf_file" }}</dt><dd id="ohfFile" dir="ltr"></dd></div>
+    </dl>
+    <div class="btn-row">
+      <a class="btn btn-solid btn-lg" id="ohfOpen" href="#" rel="noopener">{{ i18n "ohf_open" }}</a>
+      <a class="btn btn-ghost btn-lg" id="ohfHf" href="#" target="_blank" rel="noopener noreferrer">{{ i18n "ohf_hf" }}</a>
+    </div>
+    <p class="dl-note">{{ i18n "ohf_open_hint" }}</p>
+  </section>
+
+  <section class="dlp-sec ohf-card" id="ohfInvalid" hidden>
+    <h2>{{ i18n "ohf_invalid_t" }}</h2>
+    <p>{{ i18n "ohf_invalid_d" }}</p>
+  </section>
+
+  <noscript><p class="dl-note">{{ i18n "ohf_noscript" }}</p></noscript>
+
+  <section class="dlp-sec reveal">
+    <h2>{{ i18n "ohf_how_t" }}</h2>
+    <ol class="ohf-steps">
+      <li>{{ i18n "ohf_step1" }}</li>
+      <li>{{ i18n "ohf_step2" }}</li>
+      <li>{{ i18n "ohf_step3" }}</li>
+    </ol>
+  </section>
+
+  <section class="dlp-sec reveal">
+    <h2>{{ i18n "ohf_install_t" }}</h2>
+    <p>{{ i18n "ohf_platforms" }}</p>
+    <div class="btn-row">
+      <a class="btn btn-solid" id="ohfInstall" href="{{ "download/" | relLangURL }}" data-keep-query>{{ i18n "ohf_install" }}</a>
+      <a class="btn btn-ghost" href="https://play.google.com/store/apps/details?id=com.llamatik.app.android" target="_blank" rel="noopener">Google Play</a>
+      <a class="btn btn-ghost" href="https://apple.co/3Md7EIh" target="_blank" rel="noopener">App Store</a>
+    </div>
+  </section>
+
+  <p class="dl-note">{{ i18n "ohf_privacy" }}</p>
+</div>
+{{ end }}

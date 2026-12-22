@@ -12,14 +12,22 @@ import com.llamatik.app.feature.chatbot.download.ModelDownloadOrchestrator
 import com.llamatik.app.feature.chatbot.model.GenerateSettings
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.ModelCategory
+import com.llamatik.app.feature.chatbot.model.ModelChooser
 import com.llamatik.app.feature.chatbot.model.ModelSource
+import com.llamatik.app.feature.chatbot.model.SplitGguf
+import com.llamatik.app.feature.chatbot.model.allFiles
+import com.llamatik.app.feature.chatbot.model.isSplit
 import com.llamatik.app.feature.chatbot.model.isVlm
+import com.llamatik.app.feature.chatbot.model.rememberedFirst
 import com.llamatik.app.feature.chatbot.repositories.ChatHistoryRepository
 import com.llamatik.app.feature.chatbot.repositories.ChatSession
 import com.llamatik.app.feature.chatbot.repositories.ChatSessionSummary
+import com.llamatik.app.feature.chatbot.repositories.HfLookup
+import com.llamatik.app.feature.chatbot.repositories.HuggingFaceResolver
 import com.llamatik.app.feature.chatbot.repositories.PersistedAuthor
 import com.llamatik.app.feature.chatbot.repositories.PersistedChatMessage
 import com.llamatik.app.feature.chatbot.usecases.GetModelsUseCase
+import com.llamatik.app.feature.chatbot.utils.ChatKvStore
 import com.llamatik.app.feature.chatbot.utils.ChatMessage
 import com.llamatik.app.feature.chatbot.utils.ChatRunner
 import com.llamatik.app.feature.chatbot.utils.Gemma3
@@ -30,6 +38,7 @@ import com.llamatik.app.feature.chatbot.utils.VectorStoreItem
 import com.llamatik.app.feature.chatbot.utils.chunkText
 import com.llamatik.app.feature.chatbot.utils.cosineD
 import com.llamatik.app.feature.chatbot.utils.retrieveContext
+import com.llamatik.app.feature.debugmenu.repositories.KV_CACHE_ENABLED_KEY
 import com.llamatik.app.feature.news.NewsFeedDetailScreen
 import com.llamatik.app.feature.news.NewsFeedScreen
 import com.llamatik.app.feature.news.repositories.FeedItem
@@ -43,10 +52,13 @@ import com.llamatik.app.localization.getLanguageCode
 import com.llamatik.app.localization.getLanguageName
 import com.llamatik.app.platform.AppDispatchersIO
 import com.llamatik.app.platform.AppStorage
+import com.llamatik.app.platform.DeviceInfo
 import com.llamatik.app.platform.ImageSaver
 import com.llamatik.app.platform.LlamatikTempFile
+import com.llamatik.app.platform.ModelStorage
 import com.llamatik.app.platform.PlatformInfo
 import com.llamatik.app.platform.RootNavigatorRepository
+import com.llamatik.app.platform.ServiceClient
 import com.llamatik.app.platform.VideoSaver
 import com.llamatik.app.platform.decodeImageBytesToRgba
 import com.llamatik.app.platform.extractPdfText
@@ -72,6 +84,8 @@ import com.llamatik.host.LoadedModels
 import com.llamatik.network.client.LlamatikServerClient
 import com.llamatik.network.client.StreamExpiredException
 import com.llamatik.sdk.agent.runtime.AgentRuntimeEvent
+import com.llamatik.sdk.agent.web.WebSource
+import com.llamatik.sdk.agent.web.WebToolIds
 import com.russhwolf.settings.Settings
 import io.github.vinceglb.filekit.FileKit
 import io.github.vinceglb.filekit.dialogs.FileKitType
@@ -92,6 +106,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.datetime.TimeZone
@@ -105,9 +120,13 @@ import kotlin.time.Clock.System
 import kotlin.time.ExperimentalTime
 
 private const val SERVER_RECONNECT_ATTEMPTS = 4
+
+/** How many of the best-fitting models are checked on Hugging Face before the first download. */
+private const val MAX_DEFAULT_LOOKUPS = 4
 private const val PRIVACY_CHATBOT_VIEWED_KEY = "privacy_chatbot_viewed_key"
 private const val INITIAL_DOWNLOAD_REQUESTED_KEY = "initial_download_requested_key"
 private const val USER_SKIPPED_SETUP_KEY = "user_skipped_setup_key"
+private const val LORA_ACTIVE_ADAPTERS_KEY = "lora_active_adapters"
 private const val DEFAULT_SYSTEM_PROMPT = """
 You are Llamatik, a privacy-first local AI assistant running fully on-device.
 Be clear, honest, and concise. Always reply in the same language the user is writing in. Never switch languages mid-response.
@@ -133,6 +152,7 @@ class ChatBotViewModel(
     val systemPromptOverride: String? = null,
     private val rootNavigatorRepository: RootNavigatorRepository? = null,
     private val serverConnectionRepository: ServerConnectionRepository? = null,
+    private val modelImports: com.llamatik.app.feature.deeplink.ModelImports? = null,
 ) : ScreenModel {
     val localization = getCurrentLocalization()
 
@@ -216,6 +236,13 @@ class ChatBotViewModel(
      */
     @Volatile
     private var kvCacheValid: Boolean = false
+
+    /**
+     * Chat whose conversation the live KV cache holds, set when its state was saved or restored. Lets
+     * reopening that chat skip a reload. Cleared whenever another generation changes the cache.
+     */
+    @Volatile
+    private var kvOwnerChatId: String? = null
 
     @Volatile
     private var started = false
@@ -305,8 +332,15 @@ class ChatBotViewModel(
             runCatching { getModelsUseCase.saveModelPath(model.name, migrated) }
         }
 
+        // A split model works only with all its files. A missing one leaves the model "not downloaded"; the
+        // files that are there are kept, so downloading it again carries on instead of starting over.
+        if (model.isSplit && !allShardsPresent(migrated)) return null
+
         return migrated
     }
+
+    private fun allShardsPresent(firstShardPath: String): Boolean =
+        ModelStorage.isSupported && SplitGguf.shardPaths(firstShardPath).all { ModelStorage.exists(it) }
 
     private fun resolveAndMigrateMmprojPath(model: LlamaModel): String? {
         val mmprojKey = "${model.name}_mmproj"
@@ -435,7 +469,9 @@ class ChatBotViewModel(
                 _state.value = _state.value.copy(isEmbedModelLoaded = true)
             }
             generatorFilePath?.let {
-                LlamaBridge.initGenerateModel(generatorFilePath)
+                // A recreated ViewModel (e.g. back from settings) must not reload a model that is
+                // already live: the reload cancels any prompt sent in the meantime.
+                loadGeneratorOnce(generatorFilePath)
                 _state.value = _state.value.copy(isGenerateModelLoaded = true)
             }
 
@@ -583,12 +619,14 @@ class ChatBotViewModel(
             _state.value = _state.value.copy(isGenerateModelLoading = true)
             getModelsUseCase.getDefaultGenerateModels()
                 .onSuccess { models ->
-                    for (model in models) {
+                    // The model the user loaded last time comes first; the catalog order only decides when there is none.
+                    for (model in models.rememberedFirst(getModelsUseCase.getLastGenerateModelName())) {
                         val path = resolveAndMigratePath(model) ?: continue
 
                         Logger.d("LlamaVM - Init Generate Model: ${model.name} at $path")
-                        val isLoaded = LlamaBridge.initGenerateModel(path)
+                        val isLoaded = loadGeneratorOnce(path)
                         if (isLoaded) {
+                            getModelsUseCase.saveLastGenerateModelName(model.name)
                             _state.value =
                                 _state.value.copy(
                                     selectedGenerateModelName = model.name,
@@ -609,7 +647,11 @@ class ChatBotViewModel(
                         if (!path.isNullOrBlank()) m.copy(localPath = path, fileName = path) else m
                     }
 
-                    _state.value = _state.value.copy(generateModels = normalized, isGenerateModelLoading = false)
+                    val recommended = ModelChooser.recommend(DeviceInfo.profile(), normalized)?.model?.name
+                    _state.value = _state.value.copy(
+                        generateModels = normalized.map { it.copy(recommendedForDevice = it.name == recommended) },
+                        isGenerateModelLoading = false,
+                    )
 
                     val userSkipped = settings.getBoolean(USER_SKIPPED_SETUP_KEY, false)
                     if (hasAcceptedPrivacy && !userSkipped) {
@@ -633,9 +675,12 @@ class ChatBotViewModel(
                             ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels + resolved)
                             ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels + resolved)
                             ModelCategory.Embed -> s.copy(embedModels = s.embedModels + resolved)
+                            ModelCategory.Lora -> s.copy(loraModels = s.loraModels + resolved)
                         }
                     }
                     _state.value = s
+                    // The text model may have loaded before the adapter list was known.
+                    if (_state.value.isGenerateModelLoaded && loraHandles.isEmpty()) reapplyLoraAdapters()
                 }
                 .onFailure { Logger.e(it) { "LlamaVM - failed to load custom URL models" } }
 
@@ -660,9 +705,8 @@ class ChatBotViewModel(
             try {
                 getModelsUseCase.getDefaultGenerateModels()
                     .onSuccess { models ->
-                        val validModel = models.firstOrNull { model ->
-                            !resolveAndMigratePath(model).isNullOrBlank()
-                        }
+                        val validModel = models.rememberedFirst(getModelsUseCase.getLastGenerateModelName())
+                            .firstOrNull { model -> !resolveAndMigratePath(model).isNullOrBlank() }
                         if (validModel == null) {
                             if (_state.value.isGenerateModelLoaded) {
                                 _state.value = _state.value.copy(
@@ -673,8 +717,9 @@ class ChatBotViewModel(
                         } else if (!_state.value.isGenerateModelLoaded && !_state.value.isGenerating) {
                             val path = resolveAndMigratePath(validModel) ?: return@onSuccess
                             _state.value = _state.value.copy(isGenerateModelLoading = true)
-                            val isLoaded = LlamaBridge.initGenerateModel(path)
+                            val isLoaded = loadGeneratorOnce(path)
                             if (isLoaded) {
+                                getModelsUseCase.saveLastGenerateModelName(validModel.name)
                                 _state.value = _state.value.copy(
                                     selectedGenerateModelName = validModel.name,
                                     isGenerateModelLoaded = true,
@@ -702,10 +747,27 @@ class ChatBotViewModel(
         }
         if (hasLocal) return
 
-        val defaultModel = models.firstOrNull {
-            it.name.contains("gemma 3", ignoreCase = true) ||
-                    it.name.contains("gemma3", ignoreCase = true)
-        } ?: models.first()
+        // The best model that can run the agent and fits this device. Hugging Face is asked whether the file
+        // is still there (renamed or deleted files are skipped); offline, the catalog's own details are used.
+        val profile = DeviceInfo.profile()
+        val ranked = ModelChooser.rank(profile, models)
+        val resolver = HuggingFaceResolver(ServiceClient.httpClient)
+        var chosen: LlamaModel? = null
+        for (candidate in ranked.take(MAX_DEFAULT_LOOKUPS)) {
+            when (val found = resolver.lookupAll(candidate.model.allFiles.map { it.url })) {
+                is HfLookup.Found -> { chosen = candidate.model.copy(sizeMb = found.sizeMb); break }
+                HfLookup.Unavailable -> { chosen = candidate.model; break }
+                HfLookup.Missing, HfLookup.Gated -> Logger.w { "LlamaVM - skipping ${candidate.model.name}: not available on Hugging Face" }
+            }
+        }
+        val defaultModel = chosen
+            ?: ranked.firstOrNull()?.model
+            ?: models.firstOrNull { it.name.contains("gemma 3", ignoreCase = true) }
+            ?: models.first()
+        Logger.d {
+            "LlamaVM - device $profile, budget ${ModelChooser.budgetMb(profile)} MB: chose ${defaultModel.name} " +
+                "(needs ${ModelChooser.requiredMb(defaultModel)} MB)"
+        }
 
         val url = defaultModel.url
         Logger.d("LlamaVM - initial setup: downloading default generate model ${defaultModel.name}")
@@ -718,16 +780,24 @@ class ChatBotViewModel(
 
         updateDownload(url) { it.copy(inProgress = true, progress = 0, done = false, error = null) }
 
-        getModelsUseCase.downloadModel(url) { bytes, totalBytes ->
-            val progress = if (totalBytes > 0) {
-                ((bytes.toFloat() / totalBytes.toFloat()) * 100f).toInt()
-            } else 0
-            updateDownload(url) { it.copy(inProgress = true, progress = progress) }
-            _state.value = _state.value.copy(initialSetupProgress = progress)
-        }.onSuccess { tempFile ->
+        val download: Result<String> = if (defaultModel.isSplit) {
+            // Several files, kept together under their own names in a folder (see SplitGguf).
+            getModelsUseCase.downloadSplitModel(defaultModel) { progress ->
+                updateDownload(url) { it.copy(inProgress = true, progress = progress) }
+                _state.value = _state.value.copy(initialSetupProgress = progress)
+            }
+        } else {
+            getModelsUseCase.downloadModel(url) { bytes, totalBytes ->
+                val progress = if (totalBytes > 0) {
+                    ((bytes.toFloat() / totalBytes.toFloat()) * 100f).toInt()
+                } else 0
+                updateDownload(url) { it.copy(inProgress = true, progress = progress) }
+                _state.value = _state.value.copy(initialSetupProgress = progress)
+            }.map { it.absolutePath() }
+        }
+        download.onSuccess { downloadedPath ->
             Logger.d("LlamaVM - initial setup download finished for ${defaultModel.name}")
 
-            val downloadedPath = tempFile.absolutePath()
             val persistedPath = persistedPathForDownloadedModel(defaultModel, downloadedPath)
 
             getModelsUseCase.saveModelPath(defaultModel.name, persistedPath)
@@ -738,8 +808,9 @@ class ChatBotViewModel(
                 }
             )
 
-            val loaded = LlamaBridge.initGenerateModel(persistedPath)
+            val loaded = initGenerateModelWithAdapters(persistedPath)
             if (loaded) {
+                getModelsUseCase.saveLastGenerateModelName(defaultModel.name)
                 _state.value = _state.value.copy(
                     selectedGenerateModelName = defaultModel.name,
                     isGenerateModelLoaded = true,
@@ -879,8 +950,10 @@ class ChatBotViewModel(
             if (!path.isNullOrEmpty()) {
                 Logger.d("LlamaVM - initGenerateModel $path")
                 kvCacheValid = false
-                val isLoaded = LlamaBridge.initGenerateModel(path)
+                val isLoaded = initGenerateModelWithAdapters(path)
+                startedGeneratorPath = if (isLoaded) path else null
                 if (isLoaded) {
+                    getModelsUseCase.saveLastGenerateModelName(model.name)
                     _state.value = _state.value.copy(
                         selectedGenerateModelName = model.name,
                         isGenerateModelLoaded = true
@@ -1643,8 +1716,9 @@ class ChatBotViewModel(
                         // Auto-initialize generate model if none is loaded yet
                         val isGenerateModel = _state.value.generateModels.any { it.url == url }
                         if (isGenerateModel && !_state.value.isGenerateModelLoaded && persistedPath.isNotBlank()) {
-                            val loaded = LlamaBridge.initGenerateModel(persistedPath)
+                            val loaded = initGenerateModelWithAdapters(persistedPath)
                             if (loaded) {
+                                getModelsUseCase.saveLastGenerateModelName(model.name)
                                 _state.value = _state.value.copy(
                                     selectedGenerateModelName = model.name,
                                     isGenerateModelLoaded = true,
@@ -1766,7 +1840,7 @@ class ChatBotViewModel(
                 }
                 val name = file.name.substringBeforeLast('.')
                 val alreadyAdded = (_state.value.generateModels + _state.value.embedModels + _state.value.sttModels +
-                    _state.value.stableDiffusionModels + _state.value.vlmModels).any { it.name == name }
+                    _state.value.stableDiffusionModels + _state.value.vlmModels + _state.value.loraModels).any { it.name == name }
                 if (alreadyAdded) return@launch
 
                 val model = LlamaModel(
@@ -1786,6 +1860,7 @@ class ChatBotViewModel(
                         ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels + model)
                         ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels + model)
                         ModelCategory.Embed -> s.copy(embedModels = s.embedModels + model)
+                        ModelCategory.Lora -> s.copy(loraModels = s.loraModels + model)
                     }
                 }
             } catch (t: Throwable) {
@@ -1803,6 +1878,7 @@ class ChatBotViewModel(
             ModelCategory.StableDiffusion -> _state.value.stableDiffusionModels.any { it.url == url }
             ModelCategory.Vlm -> _state.value.vlmModels.any { it.url == url }
             ModelCategory.Embed -> _state.value.embedModels.any { it.url == url }
+            ModelCategory.Lora -> _state.value.loraModels.any { it.url == url }
         }
         if (existsInCategory) return
 
@@ -1822,6 +1898,7 @@ class ChatBotViewModel(
                 ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels + model)
                 ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels + model)
                 ModelCategory.Embed -> s.copy(embedModels = s.embedModels + model)
+                ModelCategory.Lora -> s.copy(loraModels = s.loraModels + model)
             }
         }
 
@@ -1850,6 +1927,7 @@ class ChatBotViewModel(
                                 ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels.map { if (it.url == url) updatedModel else it })
                                 ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels.map { if (it.url == url) updatedModel else it })
                                 ModelCategory.Embed -> s.copy(embedModels = s.embedModels.map { if (it.url == url) updatedModel else it })
+                                ModelCategory.Lora -> s.copy(loraModels = s.loraModels.map { if (it.url == url) updatedModel else it })
                             }
                         }
 
@@ -1867,11 +1945,56 @@ class ChatBotViewModel(
         downloadJobs[url] = job
     }
 
+    /**
+     * Models chosen from a Hugging Face link download in the app ([com.llamatik.app.feature.deeplink.ModelImports]),
+     * not here. This shows their progress like any other download, adds a finished one to the lists, and loads
+     * it when the import screen asks.
+     */
+    private fun observeModelImports() {
+        val imports = modelImports ?: return
+        screenModelScope.launch {
+            imports.downloads.collect { all ->
+                all.forEach { (url, download) ->
+                    val wanted = when (val status = download.status) {
+                        is com.llamatik.app.feature.deeplink.ImportStatus.Running -> DownloadState(inProgress = true, progress = status.percent)
+                        is com.llamatik.app.feature.deeplink.ImportStatus.Finished -> DownloadState(progress = 100, done = true)
+                        is com.llamatik.app.feature.deeplink.ImportStatus.Failed -> DownloadState(error = status.message)
+                    }
+                    if (_downloadStates.value[url] != wanted) updateDownload(url) { wanted }
+                }
+            }
+        }
+        screenModelScope.launch {
+            imports.completed.collect { imported -> addImportedModel(imported.model, imported.category) }
+        }
+        screenModelScope.launch(AppDispatchersIO) {
+            imports.loads.collect { imported ->
+                autoLoadCustomModel(imported.model, imported.model.localPath.orEmpty(), imported.category)
+            }
+        }
+    }
+
+    private fun addImportedModel(model: LlamaModel, category: ModelCategory) {
+        fun List<LlamaModel>.withModel() =
+            if (any { it.url == model.url }) map { if (it.url == model.url) model else it } else this + model
+        _state.update { s ->
+            when (category) {
+                ModelCategory.Generate -> s.copy(generateModels = s.generateModels.withModel())
+                ModelCategory.Stt -> s.copy(sttModels = s.sttModels.withModel())
+                ModelCategory.StableDiffusion -> s.copy(stableDiffusionModels = s.stableDiffusionModels.withModel())
+                ModelCategory.Vlm -> s.copy(vlmModels = s.vlmModels.withModel())
+                ModelCategory.Embed -> s.copy(embedModels = s.embedModels.withModel())
+                ModelCategory.Lora -> s.copy(loraModels = s.loraModels.withModel())
+            }
+        }
+    }
+
     private suspend fun autoLoadCustomModel(model: LlamaModel, path: String, category: ModelCategory) {
         when (category) {
             ModelCategory.Generate -> {
-                val loaded = LlamaBridge.initGenerateModel(path)
+                val loaded = initGenerateModelWithAdapters(path)
                 if (loaded) {
+                    getModelsUseCase.saveLastGenerateModelName(model.name)
                     _state.update { s -> s.copy(selectedGenerateModelName = model.name, isGenerateModelLoaded = true) }
                     _sideEffects.trySend(ChatBotSideEffects.OnGenerateModelLoaded)
                 } else {
@@ -1916,6 +2039,9 @@ class ChatBotViewModel(
             }
             ModelCategory.Vlm -> {
                 // VLM requires a companion mmproj model — skip auto-load
+            }
+            ModelCategory.Lora -> {
+                // An adapter is switched on by the user, once it matches the loaded text model
             }
         }
     }
@@ -1989,11 +2115,13 @@ class ChatBotViewModel(
                 if (!path.isNullOrEmpty() && model.source != ModelSource.UserImported) {
                     Logger.d("LlamaVM - delete model file at $path")
                     try {
-                        LlamatikTempFile(model.name).delete(path)
+                        if (!model.isSplit) LlamatikTempFile(model.name).delete(path)
                     } catch (e: Throwable) {
                         Logger.e(e) { "LlamaVM - failed to delete file at $path" }
                     }
                 }
+
+                if (model.isSplit) deleteSplitFiles(model)
 
                 getModelsUseCase.deleteModelPath(model)
                 if (model.source == ModelSource.CustomUrlDownload || model.source == ModelSource.UserImported) {
@@ -2009,6 +2137,7 @@ class ChatBotViewModel(
                     }
                     getModelsUseCase.deleteModelPath(LlamaModel(name = "${model.name}_mmproj", url = "", sizeMb = 0))
                 }
+                if (_state.value.loraModels.any { it.name == model.name }) removeLoraAdapter(model.name)
                 val isCustom = model.source == ModelSource.CustomUrlDownload || model.source == ModelSource.UserImported
                 // Local files have a blank URL, so they must be matched by name.
                 val isSame = { it: LlamaModel ->
@@ -2025,6 +2154,8 @@ class ChatBotViewModel(
                         else _state.value.stableDiffusionModels.map { if (isSame(it)) it.copy(fileName = null, localPath = null) else it },
                     vlmModels = if (isCustom) _state.value.vlmModels.filterNot(isSame)
                         else _state.value.vlmModels.map { if (isSame(it)) it.copy(fileName = null, localPath = null, mmprojLocalPath = null) else it },
+                    loraModels = if (isCustom) _state.value.loraModels.filterNot(isSame)
+                        else _state.value.loraModels.map { if (isSame(it)) it.copy(fileName = null, localPath = null) else it },
                     selectedSttModelName = if (_state.value.selectedSttModelName == model.name) null else _state.value.selectedSttModelName,
                     isSttModelLoaded = if (_state.value.selectedSttModelName == model.name) false else _state.value.isSttModelLoaded,
                     selectedStableDiffusionModelName = if (_state.value.selectedStableDiffusionModelName == model.name) null else _state.value.selectedStableDiffusionModelName,
@@ -2040,6 +2171,20 @@ class ChatBotViewModel(
         }
     }
 
+    /**
+     * Removes every file of a split model, finished or half downloaded, and the folder they were in. It goes
+     * by the file names in the catalog, not by a saved path, because a download that was never finished has none.
+     */
+    private fun deleteSplitFiles(model: LlamaModel) {
+        val root = ModelStorage.modelsDirectory() ?: return
+        val folder = "$root/${SplitGguf.folderName(model.name)}"
+        model.allFiles.map { SplitGguf.fileNameOf(it.url) }.forEach { name ->
+            ModelStorage.delete("$folder/$name")
+            ModelStorage.delete("$folder/$name.part")
+        }
+        ModelStorage.deleteFolderIfEmpty(folder)
+    }
+
     fun onUnloadModel(model: LlamaModel, category: ModelCategory) {
         screenModelScope.launch(AppDispatchersIO) {
             Logger.d("LlamaVM - unloading model ${model.name}")
@@ -2050,7 +2195,13 @@ class ChatBotViewModel(
                     ModelCategory.Stt -> WhisperBridge.release()
                     ModelCategory.StableDiffusion -> StableDiffusionBridge.release()
                     ModelCategory.Vlm -> MultimodalBridge.release()
+                    ModelCategory.Lora -> removeLoraAdapter(model.name)
                 }
+            }
+            if (category == ModelCategory.Generate || category == ModelCategory.Embed) {
+                // Shutting the model down drops its adapters. The chosen ones stay saved for the next load.
+                loraHandles.clear()
+                _state.update { it.copy(activeLoraAdapterNames = emptySet()) }
             }
             _state.update { s ->
                 when (category) {
@@ -2076,9 +2227,82 @@ class ChatBotViewModel(
                         isVlmModelLoaded = if (s.selectedVlmModelName == model.name) false else s.isVlmModelLoaded,
                         vlmCapabilities = if (s.selectedVlmModelName == model.name) MultimodalCapabilities.NONE else s.vlmCapabilities,
                     )
+                    ModelCategory.Lora -> s
                 }
             }
         }
+    }
+
+    // ---- LoRA adapters ----
+    // The engine drops adapters whenever it loads a model, so the chosen ones are saved by name and applied again
+    // after every generate-model load (see [initGenerateModelWithAdapters]).
+
+    /** Adapter name -> engine handle, for the adapters applied to the loaded text model. */
+    private val loraHandles = mutableMapOf<String, Int>()
+
+    private fun savedLoraAdapterNames(): Set<String> =
+        settings.getString(LORA_ACTIVE_ADAPTERS_KEY, "").split('\n').filter { it.isNotBlank() }.toSet()
+
+    private fun persistActiveLoraAdapters(names: Set<String>) {
+        settings.putString(LORA_ACTIVE_ADAPTERS_KEY, names.joinToString("\n"))
+    }
+
+    /** Loads the text model, then applies the adapters the user had switched on. */
+    private fun initGenerateModelWithAdapters(path: String): Boolean {
+        val loaded = LlamaBridge.initGenerateModel(path)
+        loraHandles.clear()
+        _state.update { it.copy(activeLoraAdapterNames = emptySet()) }
+        if (loaded) reapplyLoraAdapters()
+        return loaded
+    }
+
+    private fun reapplyLoraAdapters() {
+        val wanted = savedLoraAdapterNames()
+        if (wanted.isEmpty()) return
+        val applied = mutableSetOf<String>()
+        for (model in _state.value.loraModels.filter { it.name in wanted }) {
+            val path = resolveAndMigratePath(model)
+            if (path.isNullOrBlank()) continue
+            val handle = LlamaBridge.loadLoraAdapter(path, 1f)
+            if (handle >= 0) {
+                loraHandles[model.name] = handle
+                applied += model.name
+            } else {
+                Logger.w { "LlamaVM - LoRA adapter ${model.name} does not match the loaded model" }
+            }
+        }
+        kvCacheValid = false
+        _state.update { it.copy(activeLoraAdapterNames = applied) }
+    }
+
+    /** Switches an adapter on for the loaded text model. */
+    fun onLoraAdapterSelected(model: LlamaModel) {
+        screenModelScope.launch(AppDispatchersIO) {
+            val localization = getCurrentLocalization()
+            if (!_state.value.isGenerateModelLoaded) {
+                _sideEffects.trySend(ChatBotSideEffects.OnImportFailed(localization.loraNeedsGenerateModel))
+                return@launch
+            }
+            if (loraHandles.containsKey(model.name)) return@launch
+            val path = resolveAndMigratePath(model)
+            val handle = if (path.isNullOrBlank()) -1 else LlamaBridge.loadLoraAdapter(path, 1f)
+            if (handle < 0) {
+                _sideEffects.trySend(ChatBotSideEffects.OnImportFailed(localization.loraLoadFailed))
+                return@launch
+            }
+            loraHandles[model.name] = handle
+            kvCacheValid = false
+            persistActiveLoraAdapters(savedLoraAdapterNames() + model.name)
+            _state.update { it.copy(activeLoraAdapterNames = it.activeLoraAdapterNames + model.name) }
+        }
+    }
+
+    /** Switches an adapter off and forgets that the user wanted it. The file stays. */
+    private fun removeLoraAdapter(name: String) {
+        loraHandles.remove(name)?.let { LlamaBridge.unloadLoraAdapter(it) }
+        kvCacheValid = false
+        persistActiveLoraAdapters(savedLoraAdapterNames() - name)
+        _state.update { it.copy(activeLoraAdapterNames = it.activeLoraAdapterNames - name) }
     }
 
     fun onSpeak(text: String) {
@@ -2103,7 +2327,8 @@ class ChatBotViewModel(
                         _state.value.embedModels +
                         _state.value.sttModels +
                         _state.value.stableDiffusionModels +
-                        _state.value.vlmModels)
+                        _state.value.vlmModels +
+                        _state.value.loraModels)
                     .filter { it.source != ModelSource.UserImported } // never touch user's own files
                     .distinctBy { it.url }
 
@@ -2124,8 +2349,14 @@ class ChatBotViewModel(
 
                 vectorStore = null
 
+                runCatching { LlamaBridge.clearLoraAdapters() }
+                loraHandles.clear()
+                persistActiveLoraAdapters(emptySet())
+
                 _state.update { s ->
                     s.copy(
+                        loraModels = s.loraModels.map { if (it.source == ModelSource.UserImported) it else it.copy(localPath = null, fileName = null) },
+                        activeLoraAdapterNames = emptySet(),
                         generateModels = s.generateModels.map { if (it.source == ModelSource.UserImported) it else it.copy(localPath = null, fileName = null) },
                         embedModels = s.embedModels.map { if (it.source == ModelSource.UserImported) it else it.copy(localPath = null, fileName = null) },
                         sttModels = s.sttModels.map { if (it.source == ModelSource.UserImported) it else it.copy(localPath = null, fileName = null) },
@@ -2196,6 +2427,7 @@ class ChatBotViewModel(
         var remaining = 0
         liveInstances.update { (it - 1).coerceAtLeast(0).also { n -> remaining = n } }
         if (remaining == 0) {
+            startedGeneratorPath = null
             LlamaBridge.shutdown()
         } else {
             Logger.d("LlamaVM - onDispose: $remaining other instance(s) alive, keeping the native model loaded")
@@ -2364,6 +2596,7 @@ class ChatBotViewModel(
             _sideEffects.trySend(ChatBotSideEffects.OnMessageLoading)
             _sideEffects.trySend(ChatBotSideEffects.ScrollToBottom)
             _state.value = _state.value.copy(isGenerating = true)
+            kvOwnerChatId = null
 
             withContext(AppDispatchersIO) {
                 try {
@@ -2519,6 +2752,7 @@ class ChatBotViewModel(
             _sideEffects.trySend(ChatBotSideEffects.OnMessageLoading)
             _sideEffects.trySend(ChatBotSideEffects.ScrollToBottom)
             _state.value = _state.value.copy(isGenerating = true)
+            kvOwnerChatId = null
 
             withContext(AppDispatchersIO) {
                 try {
@@ -2655,10 +2889,16 @@ class ChatBotViewModel(
                     val shouldContinueKv = kvCacheValid
                     kvCacheValid = false
 
+                    // The native model may have been freed by another screen closing; reload it once and retry.
+                    var needsReload = false
+                    var reloadAttempted = false
+                    var keepKv = shouldContinueKv
                     try {
+                      do {
+                        needsReload = false
                         ChatRunner.stream(
                             session = null,
-                            continueKvCache = shouldContinueKv,
+                            continueKvCache = keepKv,
                             system = currentSystemPrompt(),
                             contexts = emptyList(),
                             messages = chatHistory,
@@ -2722,6 +2962,10 @@ class ChatBotViewModel(
                             onError = { err ->
                                 if (activeRequestId != requestId) return@stream
                                 kvCacheValid = false
+                                if (!reloadAttempted && err.contains("generator not ready", ignoreCase = true)) {
+                                    needsReload = true
+                                    return@stream
+                                }
                                 _conversation.value = _conversation.value.dropLast(1) +
                                         ChatUiModel.Message(
                                             "${localization.thereIsAProblemWithAI}: $err",
@@ -2732,6 +2976,24 @@ class ChatBotViewModel(
                                 _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
                             }
                         )
+                        // Native streaming blocks until the reply is complete, so the cache is final here.
+                        if (completed && kvCacheValid && !needsReload) saveChatKv()
+                        if (needsReload) {
+                            reloadAttempted = true
+                            keepKv = false
+                            if (!reloadGenerateModel()) {
+                                _conversation.value = _conversation.value.dropLast(1) +
+                                        ChatUiModel.Message(
+                                            "${localization.thereIsAProblemWithAI}: generator not ready",
+                                            ChatUiModel.Author.bot
+                                        )
+                                activeRequestId = null
+                                _state.value = _state.value.copy(isGenerating = false)
+                                _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
+                                needsReload = false
+                            }
+                        }
+                      } while (needsReload)
                     } finally {
                         activeSession = null
                         persistCurrentConversationIfNeeded()
@@ -2780,9 +3042,61 @@ class ChatBotViewModel(
     }
 
     private suspend fun handleAgentMessage(userMessage: String) {
+        // After a restart the native generator can be missing while the UI says a model is loaded.
+        // The agent calls the model directly, so load it once more and retry instead of failing.
+        if (runAgentTurn(userMessage, allowReloadRetry = true)) return
+        reloadGenerateModel()
+        runAgentTurn(userMessage, allowReloadRetry = false)
+    }
+
+    /** Loads [path] unless that exact model is already live natively (a recreated ViewModel must not reload it). */
+    private suspend fun loadGeneratorOnce(path: String): Boolean = generatorLoadMutex.withLock {
+        if (startedGeneratorPath == path) return@withLock true
+        val loaded = initGenerateModelWithAdapters(path)
+        startedGeneratorPath = if (loaded) path else null
+        loaded
+    }
+
+    /** Loads the selected (or first available) local generation model again. */
+    private suspend fun reloadGenerateModel(): Boolean {
+        val selected = _state.value.selectedGenerateModelName
+        val candidates = _state.value.generateModels +
+            getModelsUseCase.getDefaultGenerateModels().getOrNull().orEmpty()
+        val model = candidates.firstOrNull { it.name == selected && !resolveAndMigratePath(it).isNullOrBlank() }
+            ?: candidates.firstOrNull { !resolveAndMigratePath(it).isNullOrBlank() }
+            ?: return false
+        val path = resolveAndMigratePath(model) ?: return false
+        Logger.w("ChatBotViewModel") { "Agent: generator not ready, reloading ${model.name}" }
+        _state.value = _state.value.copy(isGenerateModelLoading = true)
+        kvCacheValid = false
+        val loaded = initGenerateModelWithAdapters(path)
+        startedGeneratorPath = if (loaded) path else null
+        _state.value = _state.value.copy(
+            selectedGenerateModelName = if (loaded) model.name else _state.value.selectedGenerateModelName,
+            isGenerateModelLoaded = loaded,
+            isGenerateModelLoading = false,
+        )
+        return loaded
+    }
+
+    /**
+     * Runs one agent turn and shows its events. Returns false, without showing anything, when the model
+     * was not ready and [allowReloadRetry] lets the caller reload it and try again.
+     */
+    private suspend fun runAgentTurn(userMessage: String, allowReloadRetry: Boolean): Boolean {
+        var needsReload = false
         val conversationHistory = toChatMessages(_conversation.value.dropLast(1)).withLanguageHint()
         val sessionId = currentChatId ?: userMessage.hashCode().toString()
         val acc = StringBuilder()
+        // Web pages the answer is based on, listed under it like a citation list.
+        var sourcesFooter = ""
+        // Set when the model did not follow the tool format; shown under the answer.
+        var modelWarning = false
+        // Set when the answer has links nothing looked up; shown under the answer.
+        var unverifiedLinks = false
+        fun footer() = sourcesFooter +
+            (if (modelWarning) modelFormatWarningFooter() else "") +
+            (if (unverifiedLinks) "\n\n> ⚠️ ${localization.agentUnverifiedLinksWarning}" else "")
         try {
             chatAgentCoordinator!!.processMessage(
                 userMessage = userMessage,
@@ -2792,8 +3106,34 @@ class ChatBotViewModel(
                 when (event) {
                     is AgentRuntimeEvent.Planning -> { /* wait silently — no status flash */ }
                     is AgentRuntimeEvent.PlanReady -> {}
-                    is AgentRuntimeEvent.Executing ->
-                        updateLastBotMessage("⚙️ ${event.displayName}…")
+                    is AgentRuntimeEvent.Executing -> {
+                        // Anything the model said before choosing the tool ("I will search…") is not part of the answer.
+                        acc.clear()
+                        // Say what is being searched or read, so the user can see where the agent is looking.
+                        val detail = event.detail.takeIf { it.isNotBlank() }
+                        val label = when {
+                            detail == null -> event.displayName
+                            event.toolId == WebToolIds.SEARCH -> "${event.displayName}: “$detail”"
+                            else -> "${event.displayName}: $detail"
+                        }
+                        updateLastBotMessage("⚙️ $label…")
+                    }
+                    is AgentRuntimeEvent.Sources -> sourcesFooter = webSourcesFooter(event.sources)
+                    is AgentRuntimeEvent.ModelFormatWarning -> modelWarning = true
+                    is AgentRuntimeEvent.UnverifiedLinks -> unverifiedLinks = true
+                    is AgentRuntimeEvent.WebLookupFailed -> {
+                        val text = if (event.declined) {
+                            localization.webAccessDeclined
+                        } else {
+                            "${localization.webSearchFailed}\n\n${event.message}"
+                        }
+                        _conversation.value = _conversation.value.dropLast(1) +
+                            ChatUiModel.Message(text, ChatUiModel.Author.bot)
+                        _state.value = _state.value.copy(isGenerating = false)
+                        _sideEffects.trySend(ChatBotSideEffects.OnMessageLoaded)
+                        _sideEffects.trySend(ChatBotSideEffects.ScrollToBottom)
+                        persistCurrentConversationIfNeeded()
+                    }
                     is AgentRuntimeEvent.StepCompleted -> {}
                     is AgentRuntimeEvent.GeneratingResponse -> {}
                     is AgentRuntimeEvent.ResponseDelta -> {
@@ -2804,7 +3144,7 @@ class ChatBotViewModel(
                     }
                     is AgentRuntimeEvent.Completed -> {
                         _conversation.value = _conversation.value.dropLast(1) +
-                            ChatUiModel.Message(event.response, ChatUiModel.Author.bot)
+                            ChatUiModel.Message(event.response.trimEnd() + footer(), ChatUiModel.Author.bot)
                         _state.value = _state.value.copy(isGenerating = false)
                         _sideEffects.trySend(ChatBotSideEffects.OnMessageLoaded)
                         _sideEffects.trySend(ChatBotSideEffects.ScrollToBottom)
@@ -2812,16 +3152,21 @@ class ChatBotViewModel(
                         persistCurrentConversationIfNeeded()
                     }
                     is AgentRuntimeEvent.Failed -> {
-                        updateLastBotMessage("${localization.thereIsAProblemWithAI}: ${event.message}")
-                        _state.value = _state.value.copy(isGenerating = false)
-                        _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
+                        if (allowReloadRetry && event.message.contains("generator not ready", ignoreCase = true)) {
+                            needsReload = true
+                        } else {
+                            updateLastBotMessage("${localization.thereIsAProblemWithAI}: ${event.message}")
+                            _state.value = _state.value.copy(isGenerating = false)
+                            _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
+                        }
                     }
                     is AgentRuntimeEvent.ConversationalResponse -> {
                         // Tokens already arrived via ResponseDelta; acc has the full text.
                         // Fallback: if no deltas arrived (e.g. empty response), use event.text.
-                        if (acc.isEmpty() && event.text.isNotBlank()) {
+                        if (acc.isEmpty() && event.text.isNotBlank() || footer().isNotEmpty()) {
+                            val answer = if (acc.isNotEmpty()) acc.toString() else event.text
                             _conversation.value = _conversation.value.dropLast(1) +
-                                ChatUiModel.Message(event.text, ChatUiModel.Author.bot)
+                                ChatUiModel.Message(answer.trimEnd() + footer(), ChatUiModel.Author.bot)
                         }
                         _state.value = _state.value.copy(isGenerating = false)
                         _sideEffects.trySend(ChatBotSideEffects.OnMessageLoaded)
@@ -2837,6 +3182,26 @@ class ChatBotViewModel(
             _state.value = _state.value.copy(isGenerating = false)
             _sideEffects.trySend(ChatBotSideEffects.OnLoadError)
         }
+        return !needsReload
+    }
+
+    /** A quoted note under the answer: the selected model did not follow the tool format. */
+    private fun modelFormatWarningFooter(): String {
+        // This screen's own state can be stale when the model was loaded from another screen, so the
+        // name of the model loaded last (saved by whichever screen loaded it) comes first.
+        val name = getModelsUseCase.getLastGenerateModelName().ifBlank { _state.value.selectedGenerateModelName.orEmpty() }
+        val model = name.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        return "\n\n> ⚠️ ${localization.agentModelFormatWarning}$model"
+    }
+
+    /** Markdown list of the pages an answer used; the chat renders the links. */
+    private fun webSourcesFooter(sources: List<WebSource>): String {
+        if (sources.isEmpty()) return ""
+        val items = sources.joinToString("\n") { source ->
+            val title = source.title.replace("[", "(").replace("]", ")").ifBlank { source.host }
+            "- [$title](${source.url}) · ${source.host}"
+        }
+        return "\n\n**${localization.webSearchSources}**\n$items"
     }
 
     private fun emitBot(text: String) {
@@ -2897,12 +3262,39 @@ class ChatBotViewModel(
         _state.value = _state.value.copy(isTemporaryChat = !_state.value.isTemporaryChat)
     }
 
+    private fun kvFingerprint(): String {
+        val settings = _state.value.generateSettings
+        return ChatKvStore.fingerprint(
+            _state.value.selectedGenerateModelName,
+            settings.contextLength,
+            settings.flashAttention
+        )
+    }
+
+    private fun isKvCacheEnabled(): Boolean = settings.getBoolean(KV_CACHE_ENABLED_KEY, true)
+
+    /** Saves the live KV cache as the current chat's state, so reopening the chat can continue from it. */
+    private suspend fun saveChatKv() {
+        val id = currentChatId ?: return
+        if (_state.value.isTemporaryChat || !_state.value.isGenerateModelLoaded || !isKvCacheEnabled()) return
+        if (ChatKvStore.save(id, kvFingerprint())) kvOwnerChatId = id
+    }
+
     fun onLoadChatSession(chatId: String) {
         screenModelScope.launch(AppDispatchersIO) {
             val session = chatHistoryRepository.getSession(chatId) ?: return@launch
             stopGeneration("load_chat_session")
             currentChatId = chatId
-            kvCacheValid = false
+            // Reopening the chat that is already in the cache needs no reload; any other chat does.
+            val alreadyLoaded = kvCacheValid && kvOwnerChatId == chatId
+            if (!alreadyLoaded) {
+                kvCacheValid = false
+                kvOwnerChatId = null
+                if (isKvCacheEnabled() && _state.value.isGenerateModelLoaded && ChatKvStore.restore(chatId, kvFingerprint())) {
+                    kvCacheValid = true
+                    kvOwnerChatId = chatId
+                }
+            }
 
             val restored = session.messages.map {
                 ChatUiModel.Message(
@@ -2919,6 +3311,8 @@ class ChatBotViewModel(
     fun onDeleteChatSession(chatId: String) {
         screenModelScope.launch(AppDispatchersIO) {
             chatHistoryRepository.delete(chatId)
+            ChatKvStore.delete(chatId)
+            if (kvOwnerChatId == chatId) kvOwnerChatId = null
             if (currentChatId == chatId) {
                 currentChatId = null
                 kvCacheValid = false
@@ -3121,7 +3515,10 @@ class ChatBotViewModel(
     }
 
     private suspend fun refreshSessions() {
-        _state.value = _state.value.copy(chatSessions = chatHistoryRepository.getSummaries())
+        val summaries = chatHistoryRepository.getSummaries()
+        _state.value = _state.value.copy(chatSessions = summaries)
+        // Chats dropped by the history limit leave their saved KV cache behind; remove it here.
+        ChatKvStore.prune(summaries.map { it.id })
     }
 
     private fun toPersistedMessages(messages: List<ChatUiModel.Message>): List<PersistedChatMessage> {
@@ -3167,6 +3564,13 @@ class ChatBotViewModel(
          * when the last instance goes away, instead of whenever any one screen is closed.
          */
         val liveInstances = MutableStateFlow(0)
+
+        /** Path last loaded by [onStarted]; lets a recreated ViewModel skip a pointless reload. */
+        @kotlin.concurrent.Volatile
+        var startedGeneratorPath: String? = null
+
+        /** Serialises generator loads so concurrent ViewModels wait for the first one instead of reloading. */
+        private val generatorLoadMutex = kotlinx.coroutines.sync.Mutex()
     }
 }
 
@@ -3267,6 +3671,9 @@ data class ChatBotState(
     // Names of SD models where all required companion files have been downloaded
     val sdCompanionsReady: Set<String> = emptySet(),
     val vlmModels: List<LlamaModel> = emptyList(),
+    // LoRA adapters the user added, and the names of the ones applied to the loaded text model right now
+    val loraModels: List<LlamaModel> = emptyList(),
+    val activeLoraAdapterNames: Set<String> = emptySet(),
     val isEmbedModelLoaded: Boolean = false,
     val isGenerateModelLoaded: Boolean = false,
     val isGenerateModelLoading: Boolean = false,
