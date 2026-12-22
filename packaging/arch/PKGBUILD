@@ -32,10 +32,12 @@ package() {
 Type=Application
 Name=Llamatik
 Comment=$pkgdesc
-Exec=/opt/llamatik/bin/Llamatik
+Exec=/opt/llamatik/bin/Llamatik %u
 Icon=llamatik
 Terminal=false
 Categories=Utility;Development;
+# "Use this model, Llamatik" on Hugging Face opens llamatik://open_from_hf?...
+MimeType=x-scheme-handler/llamatik;
 DESKTOP
 
   # Drop Debian-specific integration files

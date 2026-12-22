@@ -35,8 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.llamatik.app.feature.chatbot.model.AgentSupport
 import com.llamatik.app.feature.chatbot.model.LlamaModel
 import com.llamatik.app.feature.chatbot.model.SdCapability
+import com.llamatik.app.feature.chatbot.model.formatModelSize
 import com.llamatik.app.feature.chatbot.model.totalSizeMb
 import com.llamatik.app.localization.getCurrentLocalization
 import com.llamatik.app.ui.theme.Typography
@@ -135,7 +137,11 @@ fun ModelRow(
             Column(Modifier.weight(1f)) {
                 Text(model.name, style = Typography.get().labelLarge)
                 val totalMb = model.totalSizeMb
-                val sizeText = if (totalMb > model.sizeMb) "$totalMb MB ${localization.modelSizeTotal} (${model.sizeMb} MB ${localization.modelSizeModel})" else "$totalMb MB"
+                val sizeText = if (totalMb > model.sizeMb) {
+                    "${formatModelSize(totalMb)} ${localization.modelSizeTotal} (${formatModelSize(model.sizeMb)} ${localization.modelSizeModel})"
+                } else {
+                    formatModelSize(totalMb)
+                }
                 Text(sizeText, style = Typography.get().labelSmall)
                 if (isCurrent && capabilities != null && (capabilities.vision || capabilities.audio)) {
                     Spacer(Modifier.height(4.dp))
@@ -167,7 +173,8 @@ fun ModelRow(
                         }
                     }
                 }
-                if (model.sdCapability != null || model.mobileSuitability != null || model.multilingual != null) {
+                if (model.sdCapability != null || model.mobileSuitability != null || model.multilingual != null || model.agentSupport != null ||
+                    model.recommendedForDevice || model.restrictedLicense) {
                     Spacer(Modifier.height(4.dp))
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -215,6 +222,53 @@ fun ModelRow(
                                     else
                                         MaterialTheme.colorScheme.onSurfaceVariant,
                                 ),
+                                modifier = Modifier.height(24.dp)
+                            )
+                        }
+                        if (model.recommendedForDevice) {
+                            SuggestionChip(
+                                onClick = {},
+                                label = { Text(localization.modelRecommendedForDevice, style = Typography.get().labelSmall) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = MaterialTheme.colorScheme.primary,
+                                    labelColor = MaterialTheme.colorScheme.onPrimary,
+                                ),
+                                modifier = Modifier.height(24.dp)
+                            )
+                        }
+                        if (model.restrictedLicense) {
+                            SuggestionChip(
+                                onClick = {},
+                                label = { Text(localization.modelLicenseRestricted, style = Typography.get().labelSmall) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    labelColor = MaterialTheme.colorScheme.onErrorContainer,
+                                ),
+                                modifier = Modifier.height(24.dp)
+                            )
+                        }
+                        model.agentSupport?.let { support ->
+                            val (label, container, content) = when (support) {
+                                AgentSupport.Recommended -> Triple(
+                                    localization.modelAgentRecommended,
+                                    MaterialTheme.colorScheme.tertiaryContainer,
+                                    MaterialTheme.colorScheme.onTertiaryContainer,
+                                )
+                                AgentSupport.Basic -> Triple(
+                                    localization.modelAgentBasic,
+                                    MaterialTheme.colorScheme.secondaryContainer,
+                                    MaterialTheme.colorScheme.onSecondaryContainer,
+                                )
+                                AgentSupport.NotSuitable -> Triple(
+                                    localization.modelAgentNotSuitable,
+                                    MaterialTheme.colorScheme.surfaceVariant,
+                                    MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            SuggestionChip(
+                                onClick = {},
+                                label = { Text(label, style = Typography.get().labelSmall) },
+                                colors = SuggestionChipDefaults.suggestionChipColors(containerColor = container, labelColor = content),
                                 modifier = Modifier.height(24.dp)
                             )
                         }

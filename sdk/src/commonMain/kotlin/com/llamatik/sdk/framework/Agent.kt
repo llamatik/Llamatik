@@ -1,10 +1,13 @@
 package com.llamatik.sdk.framework
 
 import co.touchlab.kermit.Logger
+import com.llamatik.core.platform.LlamaBridge
 import com.llamatik.sdk.agent.AgentToolResult
 import com.llamatik.sdk.agent.ToolCallParser
 import com.llamatik.sdk.chat.ChatMessage
 import com.llamatik.sdk.chat.ChatRunner
+import com.llamatik.sdk.chat.ManagedChatSession
+import com.llamatik.sdk.chat.asPort
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.channels.Channel
@@ -25,6 +28,24 @@ class Agent internal constructor(val config: AgentConfig) {
     val events: SharedFlow<AgentEvent> = _events.asSharedFlow()
 
     val memory: Memory get() = config.memory
+
+    private var managedChat: ManagedChatSession? = null
+
+    private fun chatSession(): ManagedChatSession? {
+        if (!config.reuseKvCache || config.backend != null) return null
+        managedChat?.let { return it }
+        val session = LlamaBridge.createSession(config.name) ?: return null
+        return ManagedChatSession(session.asPort(), config.contextLength).also { managedChat = it }
+    }
+
+    /**
+     * Releases the session that holds this agent's KV cache. Call it when you are done with an agent built with
+     * `reuseKvCache()`, and before loading a different model. The agent can still be used afterwards.
+     */
+    fun close() {
+        managedChat?.close()
+        managedChat = null
+    }
 
     fun stream(
         userMessage: String,
@@ -79,6 +100,7 @@ class Agent internal constructor(val config: AgentConfig) {
                 maxTokens = config.maxTokens,
                 contextTokens = config.contextLength,
                 backend = config.backend,
+                managed = chatSession(),
                 onDelta = { chunk ->
                     activity.trySend(Unit)
                     if (chunk.isEmpty()) return@stream
@@ -197,6 +219,7 @@ class Agent internal constructor(val config: AgentConfig) {
 
     fun reset() {
         config.memory.clear()
+        managedChat?.reset()
     }
 
     private fun buildSystemPrompt(languageHint: String?): String {
