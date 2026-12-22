@@ -18,6 +18,8 @@ actual class EmbeddedServer actual constructor(
     actual val devices: StateFlow<List<ApprovedDeviceInfo>> = MutableStateFlow(emptyList())
     actual val activeRequests: StateFlow<Int> = MutableStateFlow(0)
     actual val totalRequests: StateFlow<Long> = MutableStateFlow(0L)
+    actual val tokensPerSecond: StateFlow<Float> = MutableStateFlow(0f)
+    actual val lastTokensPerSecond: StateFlow<Float> = MutableStateFlow(0f)
 
     actual fun start(config: HostConfig) = Unit
     actual fun stop() = Unit

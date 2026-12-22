@@ -25,4 +25,10 @@ data class AgentConfig(
     val backend: InferenceBackend? = null,
     /** Fails a turn when the backend produces no output and never completes for this long. 0 disables. */
     val streamIdleTimeoutMs: Long = 120_000,
+    /**
+     * Keep the KV cache between rounds and turns so only new messages are decoded, and evict the oldest turns
+     * when the context fills up. Off by default because each agent then holds its own context in memory.
+     * Ignored when [backend] is set. See `ManagedChatSession`.
+     */
+    val reuseKvCache: Boolean = false,
 )
