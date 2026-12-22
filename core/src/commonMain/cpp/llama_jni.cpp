@@ -140,11 +140,11 @@ Java_com_llamatik_core_platform_LlamaBridge_embed(
     const char *s = env->GetStringUTFChars(input, nullptr);
     if (!s) return make_empty_float_array(env);
 
-    float *emb = llama_embed(s);
+    int dim = 0;
+    float *emb = llama_embed_ex(s, &dim);
     env->ReleaseStringUTFChars(input, s);
     if (!emb) return make_empty_float_array(env);
 
-    const int dim = llama_embedding_size();
     if (dim <= 0) { llama_free_embedding(emb); return make_empty_float_array(env); }
 
     jfloatArray result = env->NewFloatArray(dim);

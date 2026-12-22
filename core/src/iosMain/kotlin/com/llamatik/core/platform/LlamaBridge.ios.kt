@@ -3,10 +3,9 @@
 package com.llamatik.core.platform
 
 import com.llamatik.core.platform.llama.llama_apply_chat_template
-import com.llamatik.core.platform.llama.llama_embed
+import com.llamatik.core.platform.llama.llama_embed_ex
 import com.llamatik.core.platform.llama.llama_embed_free
 import com.llamatik.core.platform.llama.llama_embed_init
-import com.llamatik.core.platform.llama.llama_embedding_size
 import com.llamatik.core.platform.llama.llama_free_embedding
 import com.llamatik.core.platform.llama.llama_generate
 import com.llamatik.core.platform.llama.llama_generate_cancel
@@ -38,14 +37,18 @@ import kotlinx.cinterop.BetaInteropApi
 import kotlinx.cinterop.ByteVar
 import kotlinx.cinterop.COpaquePointer
 import kotlinx.cinterop.CPointer
+import kotlinx.cinterop.IntVar
 import kotlinx.cinterop.StableRef
+import kotlinx.cinterop.alloc
 import kotlinx.cinterop.asStableRef
 import kotlinx.cinterop.cstr
 import kotlinx.cinterop.get
 import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.ptr
 import kotlinx.cinterop.staticCFunction
 import kotlinx.cinterop.toCValues
 import kotlinx.cinterop.toKString
+import kotlinx.cinterop.value
 import platform.Foundation.NSApplicationSupportDirectory
 import platform.Foundation.NSBundle
 import platform.Foundation.NSCachesDirectory
@@ -264,11 +267,11 @@ actual object LlamaBridge {
             return true
         }
 
-        if (embedInitialized && loadedEmbedModelPath != resolved) {
+        // No llama_embed_free() before switching: the native init loads the new model first and
+        // frees the old one only on success, so a failed switch keeps the working model (and the
+        // two fields above keep describing it).
+        if (embedInitialized) {
             println("♻️ [initEmbedModel] switching embed model from $loadedEmbedModelPath to $resolved")
-            llama_embed_free()
-            embedInitialized = false
-            loadedEmbedModelPath = null
         }
 
         val ok = llama_embed_init(resolved)
@@ -280,12 +283,17 @@ actual object LlamaBridge {
     }
 
     actual fun embed(input: String): FloatArray {
-        val ptr = llama_embed(input) ?: return FloatArray(0)
-        val dim = llama_embedding_size()
-        val out = FloatArray(dim)
-        for (i in 0 until dim) out[i] = ptr[i]
-        llama_free_embedding(ptr)
-        return out
+        // The native call reports the vector length itself; reading the size separately could race
+        // with a re-init that changes the dimension.
+        return memScoped {
+            val dim = alloc<IntVar>()
+            val ptr = llama_embed_ex(input, dim.ptr) ?: return@memScoped FloatArray(0)
+            val n = dim.value
+            val out = FloatArray(n)
+            for (i in 0 until n) out[i] = ptr[i]
+            llama_free_embedding(ptr)
+            out
+        }
     }
 
     actual fun initGenerateModel(modelPath: String): Boolean {
