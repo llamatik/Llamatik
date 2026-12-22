@@ -29,6 +29,8 @@ actual object AppStorage {
         if (!f.exists()) null else f.readBytes()
     }
 
+    actual fun absolutePath(relativePath: String): String = resolvePath(relativePath).absolutePath
+
     actual fun exists(relativePath: String): Boolean = resolvePath(relativePath).exists()
 
     actual fun delete(relativePath: String): Boolean = try {

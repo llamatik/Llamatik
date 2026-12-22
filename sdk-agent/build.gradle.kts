@@ -40,6 +40,17 @@ kotlin {
     sourceSets {
         androidMain.dependencies {
             implementation(libs.androidx.core.ktx)
+            implementation(libs.ktor.client.android)
+        }
+
+        iosMain.dependencies {
+            implementation(libs.ktor.client.darwin)
+        }
+
+        val jvmMain by getting {
+            dependencies {
+                implementation(libs.ktor.client.java)
+            }
         }
 
         commonMain.dependencies {
@@ -51,17 +62,22 @@ kotlin {
             implementation(libs.multiplatform.settings.no.arg)
             implementation(libs.multiplatform.settings.serialization)
             implementation(libs.kermit)
+
+            // Web search and page fetching for the agent's web tools.
+            implementation(libs.ktor.client)
         }
 
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.multiplatform.settings.test)
+            implementation(libs.ktor.client.mock)
         }
 
         val wasmJsMain by getting {
             dependencies {
                 implementation(libs.kotlinx.coroutines.core)
+                implementation(libs.ktor.client.js)
             }
         }
     }

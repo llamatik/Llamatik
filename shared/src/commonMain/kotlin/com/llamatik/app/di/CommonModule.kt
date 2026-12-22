@@ -56,6 +56,8 @@ import com.llamatik.sdk.agent.registry.ActionRegistry
 import com.llamatik.sdk.agent.registry.CapabilityRegistry
 import com.llamatik.sdk.agent.registry.WorkflowRegistry
 import com.llamatik.sdk.agent.runtime.AgentRuntime
+import com.llamatik.sdk.agent.web.WebSearchSettings
+import com.llamatik.sdk.agent.web.registerWebTools
 import com.llamatik.sdk.assistant.Assistant
 import com.llamatik.sdk.assistant.ModelPathResolver
 import com.llamatik.sdk.assistant.RagStorage
@@ -78,6 +80,26 @@ val commonModule = module {
     factory {
         NewsFeedViewModel(get(), get(), get())
     }
+
+    // Downloads started from a Hugging Face link live here, so they go on when the import screen is closed.
+    single {
+        com.llamatik.app.feature.deeplink.ModelImports(
+            orchestrator = get(),
+            library = com.llamatik.app.feature.deeplink.AppModelLibrary(get<GetModelsUseCase>(named("app"))),
+        )
+    }
+    // The screen opened by a "Use this model, Llamatik" link from Hugging Face.
+    factory { params ->
+        com.llamatik.app.feature.deeplink.HuggingFaceImportViewModel(
+            request = params.get(),
+            reader = com.llamatik.app.feature.deeplink.HuggingFaceRepositoryReader(
+                com.llamatik.app.platform.ServiceClient.httpClient,
+            ),
+            library = com.llamatik.app.feature.deeplink.AppModelLibrary(get<GetModelsUseCase>(named("app"))),
+            imports = get(),
+            profile = com.llamatik.app.platform.DeviceInfo.profile(),
+        )
+    }
     factory { (navigator: Navigator) ->
         SettingsViewModel(navigator, get())
     }
@@ -87,7 +109,7 @@ val commonModule = module {
     }
 
     factory {
-        DebugMenuViewModel(get(), get())
+        DebugMenuViewModel(get(), get(), get())
     }
 
     factory { (url: String) ->
@@ -107,6 +129,7 @@ val commonModule = module {
             chatAgentCoordinator = get(),
             rootNavigatorRepository = get(),
             serverConnectionRepository = get(),
+            modelImports = get(),
         )
     }
 
@@ -203,6 +226,8 @@ val commonModule = module {
     // === sdk-agent layer ===
 
     single { SdkPermissionRepository(get()) }
+    single { com.llamatik.sdk.agent.web.WebSearchSettings(get()) }
+    single { com.llamatik.app.feature.agent.WebAccessBroker() }
     single { PermissionManager(repository = get<SdkPermissionRepository>()) }
     single { AgentMemory(get()) }
     single { SdkAuditRepository(get()) }
@@ -232,6 +257,8 @@ val commonModule = module {
             registry.registerTool(com.llamatik.sdk.agent.builtintools.NotificationTool(executor("notifications.post"), supported("notifications.post")))
             registry.registerTool(com.llamatik.sdk.agent.builtintools.SearchContactsTool(executor("contacts.search"), supported("contacts.search")))
             registry.registerTool(com.llamatik.sdk.agent.builtintools.OpenSettingsTool(executor("settings.open"), supported("settings.open")))
+            // Hidden from the model until the user turns on web search; asks in the chat before first use.
+            registry.registerWebTools(get<WebSearchSettings>(), get<com.llamatik.app.feature.agent.WebAccessBroker>())
         }
     }
 

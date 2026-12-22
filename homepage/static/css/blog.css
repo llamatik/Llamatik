@@ -97,3 +97,10 @@
   .post-nav{grid-template-columns:1fr}
   .post-nav a.r{text-align:left}
 }
+
+/* /open_from_hf landing page */
+.ohf-card{border:1px solid var(--line);background:var(--panel);border-radius:16px;padding:22px}
+.ohf-meta{margin:0 0 18px;display:grid;gap:12px}
+.ohf-meta dt{font-size:13px;opacity:.7;margin:0 0 2px}
+.ohf-meta dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.ohf-steps{margin:0;padding-inline-start:22px;display:grid;gap:8px}

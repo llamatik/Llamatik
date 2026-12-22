@@ -11,6 +11,12 @@ actual class LlamaSession(private val handle: Long, actual val name: String) {
         LlamaBridge.sessionResetBridge(handle)
     }
 
+    actual fun discard(keep: Int, count: Int): Boolean =
+        LlamaBridge.sessionDiscardBridge(handle, keep, count)
+
+    actual val tokenCount: Int
+        get() = LlamaBridge.sessionTokenCountBridge(handle)
+
     actual fun cancel() {
         LlamaBridge.sessionCancelBridge(handle)
     }

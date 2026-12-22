@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["Q4JA6W59LT.com.llamatik.app.ios"],
+        "components": [
+          {
+            "/": "/open_from_hf",
+            "?": { "model": "?*" },
+            "comment": "Hugging Face: Use this model, Llamatik"
+          }
+        ]
+      }
+    ]
+  }
+}

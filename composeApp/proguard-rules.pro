@@ -1,44 +1,31 @@
 -printconfiguration build/tmp/full-r8-config.txt
 -verbose
 
--keep class com.llamatik.app.** { *; }
--keep public class * extends java.lang.Exception
+# Attributes needed by serialization / generics reflection / stack traces in Crashlytics.
+-keepattributes Signature, InnerClasses, EnclosingMethod, Exceptions, *Annotation*, SourceFile, LineNumberTable
+-renamesourcefileattribute SourceFile
 
--keep @androidx.annotation.Keep public class *
+# Do NOT add blanket "-keep class androidx.** / kotlin.** / okhttp3.** / io.ktor.** / com.llamatik.app.** { *; }"
+# rules: they disable shrinking, obfuscation and optimization for most of the app (Play Console DEX
+# optimization insight). Libraries ship their own consumer rules; only keep what is reached reflectively or from JNI.
 
--dontwarn com.google.android.material.**
--keep class com.google.android.material.** { *; }
+-keep @androidx.annotation.Keep class * { *; }
+-keepclassmembers class * { @androidx.annotation.Keep *; }
 
--dontwarn androidx.**
--keep class androidx.** { *; }
--keep class androidx.core.app.CoreComponentFactory { *; }
--keep interface androidx.** { *; }
-
--keep class android.content.res.** { *; }
--keepclassmembers class android.content.res.** { *; }
-
--keep class androidx.core.content.res.** { *; }
--keepclassmembers class androidx.core.content.res.** { *; }
-
--keepclassmembers class * implements android.os.Parcelable {
- public <fields>;
-}
-
-# OkHttp
--keepattributes Signature
--keepattributes *Annotation*
--keep class okhttp3.** { *; }
--keep interface okhttp3.** { *; }
--dontwarn okhttp3.**
-
+# JNI: native code (llama_jni.cpp, multimodal_jni.cpp, stable_diffusion_jni.cpp, whisper_jni.cpp) resolves
+# these callbacks by method name via GetMethodID, so neither the methods nor their implementers may be renamed/removed.
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+-keep interface com.llamatik.core.platform.GenStream { *; }
+-keepclassmembers class * implements com.llamatik.core.platform.GenStream { *; }
+-keep class com.llamatik.core.platform.StableDiffusionBridge$NativeProgressAdapter { *; }
+-keep class com.llamatik.core.platform.*Bridge { *; }
+-keep class com.llamatik.core.platform.LlamaSession { *; }
 
 -dontwarn java.nio.**
 -dontwarn java.lang.**
 -keepattributes Signature, Exceptions, Annotation
 
 # Firebase
--keep class com.google.firebase { *; }
--keep class com.google.android.gms { *; }
 -dontwarn com.google.firebase.**
 -dontwarn com.google.android.gms.**
 # https://support.appsflyer.com/hc/en-us/articles/210289286#6-using-proguard-with-uninstall-tracking
@@ -49,20 +36,12 @@
 -dontwarn com.google.j2objc.annotations.Weak
 
 # Kotlin from https://medium.com/@maheshwar.ligade/progurad-for-android-kotlin-104a1169fdcd
--keep class kotlin.** { *; }
--keep class kotlin.Metadata { *; }
 -dontwarn kotlin.**
 -keepclassmembers class **$WhenMappings {
     <fields>;
 }
--keepclassmembers class kotlin.Metadata {
-    public <methods>;
-}
 -assumenosideeffects class kotlin.jvm.internal.Intrinsics {
     static void checkParameterIsNotNull(java.lang.Object, java.lang.String);
-}
--keepclassmembers public class com.cypressworks.kotlinreflectionproguard.** {
-    public * *;
 }
 
 # Kotlin Couroutines
@@ -72,12 +51,6 @@
     volatile <fields>;
 }
 
--keep class com.gemalto.jp2.** { *; }
--keep class java.awt.event.** { *; }
--keep class java.net.http.** { *; }
--keep class javax.swing.** { *; }
--keep class org.slf4j.impl.** { *; }
--keep class io.kamel.** { *; }
 
 -dontwarn com.gemalto.jp2.JP2Decoder
 -dontwarn java.awt.event.ActionListener
@@ -101,23 +74,16 @@
 -dontwarn org.slf4j.impl.StaticLoggerBinder
 
 # Ktor & Kamel related
--keep class io.ktor.utils.io.core.CloseableJVMKt { *; }
 -dontwarn io.ktor.utils.io.core.CloseableJVMKt
 
 # Ktor Java HTTP Client Engine related (if you use it explicitly or a library does)
 # These are needed if your minSdk is below 26 and Ktor attempts to use the Java 11+ HTTP client
--keep class java.net.http.HttpHeaders { *; }
--keep class java.net.http.WebSocketHandshakeException { *; }
 -dontwarn java.net.http.**
 
 # General Ktor rules (often helpful)
--keep class io.ktor.** { *; }
--keepnames class io.ktor.**
 -dontwarn io.ktor.**
 
 # Kamel (if not covered by general Ktor rules, add more specific ones if needed)
--keep class io.kamel.core.** { *; }
--keepnames class io.kamel.core.**
 -dontwarn io.kamel.core.**
 
 -dontwarn nl.adaptivity.xmlutil.jdk.**

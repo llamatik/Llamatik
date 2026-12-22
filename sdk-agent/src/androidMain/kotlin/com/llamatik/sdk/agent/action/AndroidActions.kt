@@ -14,7 +14,6 @@ import android.net.Uri
 import android.os.Build
 import android.provider.AlarmClock
 import android.provider.CalendarContract
-import android.provider.ContactsContract
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import kotlinx.datetime.LocalDate
@@ -319,49 +318,28 @@ class AndroidShareAction(private val context: Context) : Action {
     }
 }
 
+/**
+ * Lets the user pick a contact through the system contact picker. No contacts permission is
+ * needed: the picker grants temporary read access to the single contact the user selects
+ * (Google Play contacts-permission policy).
+ */
 class AndroidContactsAction(private val context: Context) : Action {
     override val id = "contacts.search"
     override fun isSupported() = true
-    override fun requiredPermissions() = setOf("android.permission.READ_CONTACTS")
+    override fun requiredPermissions() = emptySet<String>()
 
-    override fun validate(context: ActionContext): ActionValidationResult {
-        if (context.arguments["query"].isNullOrBlank())
-            return ActionValidationResult(false, "Missing required argument: query")
-        return ActionValidationResult(true)
-    }
+    override fun validate(context: ActionContext) = ActionValidationResult(true)
 
     override suspend fun execute(context: ActionContext): ActionResult {
-        val query = context.arguments["query"] ?: return ActionResult.Failure("Missing query")
-        val limit = context.arguments["limit"]?.toIntOrNull() ?: 5
         return runCatching {
-            val results = mutableListOf<String>()
-            val cursor = this.context.contentResolver.query(
-                ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(
-                    ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
-                    ContactsContract.CommonDataKinds.Phone.NUMBER
-                ),
-                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?",
-                arrayOf("%$query%"),
-                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+            val picked = ContactPickerActivity.pick(this.context)
+                ?: return ActionResult.Failure("No contact was selected")
+            ActionResult.Success(
+                summary = "User selected contact ${picked.name}",
+                data = mapOf("contacts" to "${picked.name}: ${picked.number}")
             )
-            cursor?.use {
-                while (it.moveToNext() && results.size < limit) {
-                    val name = it.getString(0) ?: continue
-                    val number = it.getString(1) ?: ""
-                    results.add("$name: $number")
-                }
-            }
-            if (results.isEmpty()) {
-                ActionResult.Failure("No contacts found for: '$query'")
-            } else {
-                ActionResult.Success(
-                    summary = "Found ${results.size} contact(s) for '$query'",
-                    data = mapOf("contacts" to results.joinToString("\n"))
-                )
-            }
         }.getOrElse { e ->
-            ActionResult.Failure("Contacts query failed: ${e.message}")
+            ActionResult.Failure("Contact picker failed: ${e.message}")
         }
     }
 }

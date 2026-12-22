@@ -10,6 +10,7 @@ const val ENVIRONMENT_KEY = "ENVIRONMENT_KEY"
 const val LANGUAGE_KEY = "LANGUAGE_KEY"
 const val MOCKED_CONTENT_KEY = "MOCKED_CONTENT_KEY"
 const val MOCKED_USER_KEY = "MOCKED_USER_KEY"
+const val KV_CACHE_ENABLED_KEY = "KV_CACHE_ENABLED_KEY"
 
 class GlobalAppSettingsRepository(
     private val settings: Settings,
@@ -51,6 +52,11 @@ class GlobalAppSettingsRepository(
     fun setSelectedLanguage(language: AvailableLanguages) {
         settings.putString(LANGUAGE_KEY, language.name)
     }
+
+    /** Whether each chat's KV cache is saved and restored. On by default. */
+    fun isKvCacheEnabled(): Boolean = settings.getBoolean(KV_CACHE_ENABLED_KEY, true)
+
+    fun setKvCacheEnabled(enabled: Boolean) = settings.putBoolean(KV_CACHE_ENABLED_KEY, enabled)
 
     fun isMockedUserEnabled(): Boolean {
         return settings.getBoolean(MOCKED_USER_KEY, false)
