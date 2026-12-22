@@ -8,7 +8,27 @@ actual object LlamaBridge {
     init {
         val loaded = DesktopNativeLoader.loadJni(loadCompanions = true)
         println("🖥️ [JVM LlamaBridge] Loaded native library '$loaded'")
+        // A model still loaded when the JVM exits keeps its Metal buffers, and ggml's Metal device
+        // destructor aborts the process on macOS (GGML_ASSERT in ggml_metal_rsets_free). Free the
+        // models before exit. Freeing them while another thread still runs one is a use-after-free,
+        // so stop and wait for those calls first, and leave the models alone if they do not return.
+        // Only on macOS: Linux exits cleanly with models loaded, and there the wait would only
+        // delay exit.
+        if (DesktopNativeLoader.platform() == "macos") {
+            try {
+                Runtime.getRuntime().addShutdownHook(Thread({
+                    if (nativeBeginShutdown(SHUTDOWN_WAIT_MS)) shutdown()
+                }, "llamatik-shutdown"))
+            } catch (_: IllegalStateException) {
+                // The JVM is already shutting down, e.g. another shutdown hook is the first to use
+                // the bridge. No model is loaded yet; one loaded from here on is not freed at exit.
+            }
+        }
     }
+
+    private const val SHUTDOWN_WAIT_MS = 3_000
+
+    private external fun nativeBeginShutdown(timeoutMs: Int): Boolean
 
     actual external fun initEmbedModel(modelPath: String): Boolean
     actual external fun embed(input: String): FloatArray
