@@ -48,6 +48,18 @@ LLAMATIK_CMAKE_ARGS="-DGGML_CUDA=ON" ./gradlew :core:build
 
 The WASM build does not receive these flags since GPU backends do not apply to the Emscripten target.
 
+The WASM engine (`llamatik_wasm.mjs` / `.wasm`) is a build output: it is git-ignored and built by `./gradlew :core:copyLlamatikWasmToResources` (needs Emscripten). `llamatik_worker.mjs` is source and lives in `core`; `composeApp` copies it on every build, so edit it only there. After changing `llamatik_wasm_api.cpp` or the worker, rebuild the engine so the two stay a matched pair.
+
+### Excluding Whisper and Stable Diffusion
+
+whisper.cpp and stable-diffusion.cpp are built by default. Pass `-Pllamatik.whisper=false` and/or `-Pllamatik.stableDiffusion=false` (or set `LLAMATIK_WHISPER=false` / `LLAMATIK_STABLE_DIFFUSION=false`) to leave them out:
+
+```bash
+./gradlew :core:assembleRelease -Pllamatik.whisper=false -Pllamatik.stableDiffusion=false
+```
+
+Gradle forwards these as the CMake options `LLAMATIK_WHISPER` and `LLAMATIK_STABLE_DIFFUSION` to the Android, desktop JNI, Apple wrapper and WASM builds. On iOS the C API is replaced by stubs (`src/iosMain/cpp/*_stub.cpp`) so the Kotlin cinterops still link; on Android and desktop the JNI sources are simply not compiled. Run `./gradlew :core:clean` after changing them.
+
 ### Android CPU variants
 
 On `arm64-v8a`, ggml's CPU backend is built once per ARM feature level (`android_armv8.0_1` through `android_armv9.2_2`, adding dot product, fp16, i8mm, SVE and SME), and `llama_jni`'s `JNI_OnLoad` registers the highest one the device supports. Devices without those features load `android_armv8.0_1`, the same baseline as a single build. The other ABIs are unaffected. To build a single ARMv8.0 CPU backend instead:

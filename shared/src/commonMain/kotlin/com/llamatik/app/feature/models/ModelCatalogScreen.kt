@@ -44,7 +44,7 @@ import com.llamatik.app.platform.PlatformInfo
 import org.koin.core.parameter.ParametersHolder
 
 enum class ModelCatalogType {
-    Generate, Embed, Stt, StableDiffusion, Vlm
+    Generate, Embed, Stt, StableDiffusion, Vlm, Lora
 }
 
 class ModelCatalogScreen(private val type: ModelCatalogType) : Screen {
@@ -93,6 +93,7 @@ class ModelCatalogScreen(private val type: ModelCatalogType) : Screen {
             ModelCatalogType.Stt -> ModelCategory.Stt
             ModelCatalogType.StableDiffusion -> ModelCategory.StableDiffusion
             ModelCatalogType.Vlm -> ModelCategory.Vlm
+            ModelCatalogType.Lora -> ModelCategory.Lora
         }
 
         if (showDownloadFromUrl) {
@@ -112,6 +113,8 @@ class ModelCatalogScreen(private val type: ModelCatalogType) : Screen {
             ModelCatalogType.Stt -> state.sttModels to state.selectedSttModelName
             ModelCatalogType.StableDiffusion -> state.stableDiffusionModels to state.selectedStableDiffusionModelName
             ModelCatalogType.Vlm -> state.vlmModels to state.selectedVlmModelName
+            // Several adapters can be on at once, so "current" comes from activeLoraAdapterNames below
+            ModelCatalogType.Lora -> state.loraModels to null
         }
 
         val screenTitle = when (type) {
@@ -120,6 +123,7 @@ class ModelCatalogScreen(private val type: ModelCatalogType) : Screen {
             ModelCatalogType.Stt -> "Speech to Text Models"
             ModelCatalogType.StableDiffusion -> "Image Generation Models"
             ModelCatalogType.Vlm -> "Vision Models"
+            ModelCatalogType.Lora -> localization.loraAdapterModels
         }
 
         Scaffold(
@@ -163,6 +167,13 @@ class ModelCatalogScreen(private val type: ModelCatalogType) : Screen {
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
+                if (type == ModelCatalogType.Lora) {
+                    Text(
+                        text = localization.loraAdaptersHint,
+                        style = androidx.compose.material3.MaterialTheme.typography.bodyMedium,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                }
                 models.forEach { model ->
                     val companionUrls = listOfNotNull(model.vaeUrl, model.t5xxlUrl, model.clipVisionUrl)
                     val isAnyCompanionDownloading = companionUrls.any { downloadingMap[it] == true }
@@ -171,7 +182,7 @@ class ModelCatalogScreen(private val type: ModelCatalogType) : Screen {
                     val companionsReady = companionUrls.isEmpty() || model.name in state.sdCompanionsReady
                     ModelRow(
                         model = model,
-                        isCurrent = (model.name == selectedName),
+                        isCurrent = if (type == ModelCatalogType.Lora) model.name in state.activeLoraAdapterNames else model.name == selectedName,
                         capabilities = if (type == ModelCatalogType.Vlm) state.vlmCapabilities else null,
                         isDownloading = downloadingMap[model.url] == true,
                         progress = progressMap[model.url] ?: 0f,
@@ -181,13 +192,15 @@ class ModelCatalogScreen(private val type: ModelCatalogType) : Screen {
                         companionProgress = companionProgress,
                         onDownloadCompanionsClicked = { m -> viewModel.onDownloadCompanions(m) },
                         onModelSelectedClicked = { m ->
-                            loadingModelName.value = m.name
+                            // Adapters apply at once and show their state in the row, so they need no spinner
+                            if (type != ModelCatalogType.Lora) loadingModelName.value = m.name
                             when (type) {
                                 ModelCatalogType.Generate -> viewModel.onGenerateModelSelected(m)
                                 ModelCatalogType.Embed -> viewModel.onEmbedModelSelected(m)
                                 ModelCatalogType.Stt -> viewModel.onSttModelSelected(m)
                                 ModelCatalogType.StableDiffusion -> viewModel.onStableDiffusionModelSelected(m)
                                 ModelCatalogType.Vlm -> viewModel.onVlmModelSelected(m)
+                                ModelCatalogType.Lora -> viewModel.onLoraAdapterSelected(m)
                             }
                         },
                         onUnloadModelClicked = { m -> viewModel.onUnloadModel(m, catalogCategory) },

@@ -69,6 +69,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import com.llamatik.app.AppBrand
+import com.llamatik.app.feature.agent.WebAccessBroker
 import com.llamatik.app.feature.chatbot.ui.AiGeneratedIndicator
 import com.llamatik.app.feature.chatbot.ui.ChatInputBox
 import com.llamatik.app.feature.chatbot.ui.shouldShowAiGeneratedIndicator
@@ -101,6 +102,7 @@ import com.llamatik.app.ui.theme.LlamatikTheme
 import com.llamatik.app.ui.theme.Typography
 import com.llamatik.core.platform.SdProgress
 import com.llamatik.core.platform.WhisperBridge
+import com.llamatik.sdk.agent.web.WebAccessDecision
 import com.mikepenz.markdown.m3.Markdown
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -251,6 +253,44 @@ class ChatBotTabScreen : Screen {
                             Text(localization.serverFallbackDismiss)
                         }
                     }
+                )
+            }
+
+            // The agent asks here, before its first use of the network, and says what that implies.
+            val webAccessBroker = remember { KoinPlatform.getKoin().get<WebAccessBroker>() }
+            val webAccessRequest by webAccessBroker.pending.collectAsState()
+            webAccessRequest?.let { request ->
+                AlertDialog(
+                    onDismissRequest = { webAccessBroker.resolve(WebAccessDecision.DENY) },
+                    title = { Text(localization.webSearchConsentTitle) },
+                    text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text(
+                                localization.webSearchConsentMessage(request.destination, request.detail, request.isSearch),
+                            )
+                            if (request.isSearch && request.readsPages) {
+                                Text(localization.webSearchConsentReadsPages)
+                            }
+                            Text(
+                                localization.webSearchConsentPrivacy,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            TextButton(onClick = { webAccessBroker.resolve(WebAccessDecision.ALLOW_ONCE) }) {
+                                Text(localization.webSearchConsentAllowOnce)
+                            }
+                        }
+                    },
+                    confirmButton = {
+                        Button(onClick = { webAccessBroker.resolve(WebAccessDecision.ALLOW_ALWAYS) }) {
+                            Text(localization.webSearchConsentAllowAlways)
+                        }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { webAccessBroker.resolve(WebAccessDecision.DENY) }) {
+                            Text(localization.webSearchConsentDeny)
+                        }
+                    },
                 )
             }
         }
