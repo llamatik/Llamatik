@@ -12,6 +12,9 @@ extern "C" {
 
 bool   llama_embed_init(const char *model_path);
 float *llama_embed(const char *input_text);
+// Same as llama_embed, and also reports the length of the returned vector in *out_dim (0 on failure).
+// Prefer this over reading llama_embedding_size() afterwards: a re-init in between can change the dimension.
+float *llama_embed_ex(const char *input_text, int *out_dim);
 int    llama_embedding_size(void);
 void   llama_free_embedding(float *embedding);
 void   llama_embed_free(void);

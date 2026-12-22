@@ -656,8 +656,9 @@ void llama_generate_cancel(void) {
     g_cancel_requested.store(true, std::memory_order_relaxed);
 }
 
-float *llama_embed(const char *input) {
+float *llama_embed_ex(const char *input, int *out_dim) {
     std::lock_guard<std::mutex> lk(g_embed_mutex);
+    if (out_dim) *out_dim = 0;
     if (!ctx || !model || !input) return nullptr;
 
     std::vector<llama_token> tokens(1024);
@@ -690,10 +691,16 @@ float *llama_embed(const char *input) {
     if (!out) { llama_batch_free(batch); return nullptr; }
     std::memcpy(out, emb, sizeof(float) * (size_t)dim);
     llama_batch_free(batch);
+    if (out_dim) *out_dim = dim;
     return out;
 }
 
-int llama_embedding_size(void) { return model ? llama_model_n_embd(model) : 0; }
+float *llama_embed(const char *input) { return llama_embed_ex(input, nullptr); }
+
+int llama_embedding_size(void) {
+    std::lock_guard<std::mutex> lk(g_embed_mutex);
+    return model ? llama_model_n_embd(model) : 0;
+}
 
 void llama_free_embedding(float *p) { if (p) std::free(p); }
 
