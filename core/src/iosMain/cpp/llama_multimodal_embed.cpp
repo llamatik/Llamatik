@@ -20,6 +20,10 @@
 #include <atomic>
 #include <algorithm>
 
+// From llama_embed.cpp: the gpu_layers value set through llama_generate_set_params, or
+// platform_default when the caller kept the default.
+extern "C" int llamatik_gpu_layers_or(int platform_default);
+
 // ===================== Logging =====================
 
 static void vlm_log(const char *fmt, ...) {
@@ -204,27 +208,18 @@ static void release_mm_runtime() {
     mm_model = nullptr;
 }
 
-bool vlm_init(const char *model_path, const char *mmproj_path) {
-    // The new model, context and mtmd context are loaded into locals, and the current ones are freed
-    // only once all three are ready, so a failed init keeps the model that was working.
-    if (!model_path || !mmproj_path) {
-        VLME("vlm_init: null path");
-        return false;
-    }
+// Loads the model, its context and the mmproj with gpu_layers on the GPU. 0 keeps everything,
+// the KV cache and the image encoder included, off the GPU. Frees what it loaded on failure.
+static bool vlm_load(const char *model_path, const char *mmproj_path, int gpu_layers) {
+    const bool cpu_only = gpu_layers == 0;
 
-    if (!mm_backend_inited) {
-        llama_backend_init();
-        mm_backend_inited = true;
-    }
-
-    VLMI("vlm_init: loading model %s", model_path);
     llama_model_params mparams = llama_model_default_params();
-
+    mparams.n_gpu_layers = gpu_layers;
 #if TARGET_OS_SIMULATOR
     mparams.load_mode    = LLAMA_LOAD_MODE_NONE;
-    mparams.n_gpu_layers = 0;
 #endif
 
+    VLMI("vlm_init: loading model %s (gpu_layers=%d)", model_path, gpu_layers);
     llama_model *new_model = llama_model_load_from_file(model_path, mparams);
     if (!new_model) {
         VLME("vlm_init: failed to load model");
@@ -235,6 +230,8 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
     cparams.n_ctx           = 8192;
     cparams.embeddings      = false;
     cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    cparams.offload_kqv     = !cpu_only;
+    cparams.op_offload      = !cpu_only;
 
     llama_context *new_ctx = llama_init_from_model(new_model, cparams);
     if (!new_ctx) {
@@ -245,14 +242,10 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
 
     VLMI("vlm_init: loading mmproj %s", mmproj_path);
     struct mtmd_context_params mctx_params = mtmd_context_params_default();
-    mctx_params.use_gpu       = true;
+    mctx_params.use_gpu       = !cpu_only;
     mctx_params.print_timings = false;
     mctx_params.n_threads     = 4;
     mctx_params.warmup        = false;
-
-#if TARGET_OS_SIMULATOR
-    mctx_params.use_gpu = false;
-#endif
 
     mtmd_context *new_mtmd = mtmd_init_from_file(mmproj_path, new_model, mctx_params);
     if (!new_mtmd) {
@@ -266,6 +259,32 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
     mm_model = new_model;
     mm_ctx   = new_ctx;
     mm_mtmd  = new_mtmd;
+    return true;
+}
+
+bool vlm_init(const char *model_path, const char *mmproj_path) {
+    if (!model_path || !mmproj_path) {
+        VLME("vlm_init: null path");
+        return false;
+    }
+
+    if (!mm_backend_inited) {
+        llama_backend_init();
+        mm_backend_inited = true;
+    }
+
+#if TARGET_OS_SIMULATOR
+    const int gpu_layers = 0;
+#else
+    const int gpu_layers = llamatik_gpu_layers_or(llama_model_default_params().n_gpu_layers);
+#endif
+
+    bool ok = vlm_load(model_path, mmproj_path, gpu_layers);
+    if (!ok && gpu_layers != 0) {
+        VLMI("vlm_init: GPU load failed, retrying on the CPU");
+        ok = vlm_load(model_path, mmproj_path, 0);
+    }
+    if (!ok) return false;
 
     VLMI("vlm_init: ready. n_ctx=%d", (int)llama_n_ctx(mm_ctx));
     return true;
