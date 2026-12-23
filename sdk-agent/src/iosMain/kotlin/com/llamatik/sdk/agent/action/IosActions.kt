@@ -82,11 +82,8 @@ class IosContactsAction : Action {
     override val id = "contacts.search"
     override fun isSupported() = false // CNContactStore bridge not yet wired
     override fun requiredPermissions() = setOf("NSContactsUsageDescription")
-    override fun validate(context: ActionContext): ActionValidationResult {
-        if (context.arguments["query"].isNullOrBlank())
-            return ActionValidationResult(false, "Missing required argument: query")
-        return ActionValidationResult(true)
-    }
+    // `query` is optional in the shared tool schema (Android uses a user-driven picker), so don't require it.
+    override fun validate(context: ActionContext) = ActionValidationResult(true)
     override suspend fun execute(context: ActionContext): ActionResult = ActionResult.Unsupported
 }
 
