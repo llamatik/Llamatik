@@ -270,13 +270,18 @@ static std::string try_resolve_existing_model_path(const char *requested_path_cs
 }
 
 // Creates a context on an already loaded model. When the GPU has no room for it, retries with the
-// KV cache and op offload kept off the GPU; the model's own layers stay where they are.
+// KV cache and op offload kept off the GPU; the model's own layers stay where they are. The iOS
+// Simulator has no GPU backend, so there the first attempt is already the CPU one.
 static llama_context *init_context_with_fallback(llama_model *m, llama_context_params cparams) {
     if (llama_context *c = llama_init_from_model(m, cparams)) return c;
+#if TARGET_OS_SIMULATOR
+    return nullptr;
+#else
     LOGI("context: GPU allocation failed, retrying with the KV cache on the CPU");
     cparams.offload_kqv = false;
     cparams.op_offload  = false;
     return llama_init_from_model(m, cparams);
+#endif
 }
 
 // Loads the model at path and creates its context with cparams. When either step fails, retries
