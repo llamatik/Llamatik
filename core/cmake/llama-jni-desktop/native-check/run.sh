@@ -88,6 +88,10 @@ fi
 # LeakSanitizer is not available with Apple Clang: on macOS, check for leaks with run.sh --leaks.
 export ASAN_OPTIONS="handle_segv=0:allow_user_segv_handler=1:detect_leaks=0:abort_on_error=0:${ASAN_OPTIONS:-}"
 export UBSAN_OPTIONS="print_stacktrace=1:${UBSAN_OPTIONS:-}"
+# Under ASan on macOS/arm64 the JVM can fail to start with "Could not allocate compressed class space":
+# the ASan shadow memory takes the address range it wants. Plain class pointers avoid the reservation.
+# Unrecognised options are ignored, for JDKs that no longer have this one.
+export JAVA_TOOL_OPTIONS="-XX:+IgnoreUnrecognizedVMOptions -XX:-UseCompressedClassPointers ${JAVA_TOOL_OPTIONS:-}"
 
 log="$build_dir/native-check.log"
 set +e
