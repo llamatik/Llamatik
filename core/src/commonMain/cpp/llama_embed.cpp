@@ -269,6 +269,16 @@ static std::string try_resolve_existing_model_path(const char *requested_path_cs
     return {};
 }
 
+// Creates a context on an already loaded model. When the GPU has no room for it, retries with the
+// KV cache and op offload kept off the GPU; the model's own layers stay where they are.
+static llama_context *init_context_with_fallback(llama_model *m, llama_context_params cparams) {
+    if (llama_context *c = llama_init_from_model(m, cparams)) return c;
+    LOGI("context: GPU allocation failed, retrying with the KV cache on the CPU");
+    cparams.offload_kqv = false;
+    cparams.op_offload  = false;
+    return llama_init_from_model(m, cparams);
+}
+
 // Loads the model at path and creates its context with cparams. When either step fails, retries
 // both with everything on the CPU: no GPU layers, and no KV cache or op offload to the GPU, so a
 // device that runs out of GPU memory for the KV cache still gets a working model. The iOS Simulator
@@ -1749,6 +1759,8 @@ bool llama_mtp_init(const char *model_path, int draft_len) {
     llama_model_params mparams = llama_model_default_params();
     mparams.load_mode    = g_use_mmap.load(std::memory_order_relaxed) ? LLAMA_LOAD_MODE_MMAP : LLAMA_LOAD_MODE_NONE;
     mparams.n_gpu_layers = gpu_layers_or(kPlatformGpuLayers);
+    // llama.cpp skips the NextN (MTP) tensors unless asked; without them the MTP graph aborts.
+    mparams.load_mtp     = true;
     g_mtp_model = llama_model_load_from_file(model_path, mparams);
     if (!g_mtp_model) return false;
 
@@ -1961,7 +1973,7 @@ int64_t llama_session_create(void) {
     cparams.flash_attn_type = g_flash_attention.load(std::memory_order_relaxed)
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    llama_context *sctx = llama_init_from_model(gen_model, cparams);
+    llama_context *sctx = init_context_with_fallback(gen_model, cparams);
     if (!sctx) return -1;
     lora_apply_to(sctx);
 
