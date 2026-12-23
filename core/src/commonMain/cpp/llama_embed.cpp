@@ -269,28 +269,44 @@ static std::string try_resolve_existing_model_path(const char *requested_path_cs
     return {};
 }
 
-static llama_model *load_model_with_fallback(const char *path) {
+// Loads the model at path and creates its context with cparams. When either step fails, retries
+// both with everything on the CPU: no GPU layers, and no KV cache or op offload to the GPU, so a
+// device that runs out of GPU memory for the KV cache still gets a working model.
+static bool load_model_and_context(const char *path, llama_context_params cparams,
+                                   llama_model **out_model, llama_context **out_ctx) {
     std::string resolved = try_resolve_existing_model_path(path);
     const char *final_path = resolved.empty() ? path : resolved.c_str();
-    if (!final_path || !final_path[0] || !fs_exists_safe(fs_from_utf8(final_path))) return nullptr;
+    if (!final_path || !final_path[0] || !fs_exists_safe(fs_from_utf8(final_path))) return false;
 
-    llama_model_params mp = llama_model_default_params();
-    mp.n_gpu_layers = gpu_layers_or(kPlatformGpuLayers);
+    for (const bool cpu_only : {false, true}) {
+        llama_model_params mp = llama_model_default_params();
+        mp.n_gpu_layers = gpu_layers_or(kPlatformGpuLayers);
 
 #if TARGET_OS_SIMULATOR
-    // iOS Simulator does not support Metal — force CPU-only loading
-    mp.load_mode    = LLAMA_LOAD_MODE_NONE;
-    mp.n_gpu_layers = 0;
-    mp.split_mode   = LLAMA_SPLIT_MODE_NONE;
+        // iOS Simulator does not support Metal — force CPU-only loading
+        mp.load_mode    = LLAMA_LOAD_MODE_NONE;
+        mp.n_gpu_layers = 0;
+        mp.split_mode   = LLAMA_SPLIT_MODE_NONE;
 #endif
+        if (cpu_only) {
+            LOGI("load: GPU load failed, retrying on the CPU");
+            mp.load_mode    = LLAMA_LOAD_MODE_NONE;
+            mp.n_gpu_layers = 0;
+            mp.split_mode   = LLAMA_SPLIT_MODE_NONE;
+            cparams.offload_kqv = false;
+            cparams.op_offload  = false;
+        }
 
-    llama_model *m = llama_model_load_from_file(final_path, mp);
-    if (m) return m;
-
-    mp.load_mode    = LLAMA_LOAD_MODE_NONE;
-    mp.n_gpu_layers = 0;
-    mp.split_mode   = LLAMA_SPLIT_MODE_NONE;
-    return llama_model_load_from_file(final_path, mp);
+        llama_model *m = llama_model_load_from_file(final_path, mp);
+        if (!m) continue;
+        if (llama_context *c = llama_init_from_model(m, cparams)) {
+            *out_model = m;
+            *out_ctx   = c;
+            return true;
+        }
+        llama_model_free(m);
+    }
+    return false;
 }
 
 static int tokenize_with_retry(const llama_vocab *vocab,
@@ -663,19 +679,15 @@ bool llama_embed_init(const char *model_path) {
         }, nullptr);
         g_backend_inited = true;
     }
-    // Load into locals and free the previous model only once the new one is ready. Assigning straight
-    // to the globals leaked the previous model and context on every re-init, and a failed re-init
-    // also dropped a working model.
-    llama_model *new_model = load_model_with_fallback(model_path);
-    if (!new_model) return false;
-
     llama_context_params cp = llama_context_default_params();
     cp.embeddings      = true;
     cp.n_ctx           = 2048;
     cp.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    llama_context *new_ctx = llama_init_from_model(new_model, cp);
-    if (!new_ctx) { llama_model_free(new_model); return false; }
+    // Keep the working model until both the replacement and its context are ready.
+    llama_model *new_model = nullptr;
+    llama_context *new_ctx = nullptr;
+    if (!load_model_and_context(model_path, cp, &new_model, &new_ctx)) return false;
 
     free_embed_keep_backend();
     model = new_model;
@@ -826,16 +838,6 @@ bool llama_generate_init(const char *model_path) {
     dbg_init();
     if (!g_backend_inited) { llama_backend_init(); g_backend_inited = true; }
 
-    // Load into locals first. Assigning straight to gen_model used to null out (and leak) a working
-    // model whenever a later init failed or pointed at a missing file, leaving the app believing a
-    // model was loaded while every generation answered "generator not ready".
-    llama_model *new_model = load_model_with_fallback(model_path);
-    if (!new_model) {
-        LOGI("generate: init failed, could not load model '%s'; keeping the previous model (loaded=%d)",
-             model_path ? model_path : "(null)", (gen_model && gen_ctx) ? 1 : 0);
-        return false;
-    }
-
     llama_context_params cparams = llama_context_default_params();
     cparams.embeddings     = false;
     cparams.n_ctx          = (uint32_t)g_context_length.load(std::memory_order_relaxed);
@@ -845,11 +847,14 @@ bool llama_generate_init(const char *model_path) {
     cparams.flash_attn_type = g_flash_attention.load(std::memory_order_relaxed)
         ? LLAMA_FLASH_ATTN_TYPE_ENABLED : LLAMA_FLASH_ATTN_TYPE_DISABLED;
 
-    llama_context *new_ctx = llama_init_from_model(new_model, cparams);
-    if (!new_ctx) {
-        llama_model_free(new_model);
-        LOGI("generate: init failed, could not create context; keeping the previous model (loaded=%d)",
-             (gen_model && gen_ctx) ? 1 : 0);
+    // Load into locals first. Assigning straight to gen_model used to null out (and leak) a working
+    // model whenever a later init failed or pointed at a missing file, leaving the app believing a
+    // model was loaded while every generation answered "generator not ready".
+    llama_model   *new_model = nullptr;
+    llama_context *new_ctx   = nullptr;
+    if (!load_model_and_context(model_path, cparams, &new_model, &new_ctx)) {
+        LOGI("generate: init failed, could not load model '%s' or create its context; keeping the previous model (loaded=%d)",
+             model_path ? model_path : "(null)", (gen_model && gen_ctx) ? 1 : 0);
         return false;
     }
 
