@@ -6,7 +6,7 @@ package com.llamatik.core.platform
 actual object LlamaBridge {
 
     init {
-        val loaded = DesktopNativeLoader.loadJni(loadCompanions = true)
+        val loaded = DesktopNativeLoader.loadJni()
         println("🖥️ [JVM LlamaBridge] Loaded native library '$loaded'")
         // A model still loaded when the JVM exits keeps its Metal buffers, and ggml's Metal device
         // destructor aborts the process on macOS (GGML_ASSERT in ggml_metal_rsets_free). Free the
