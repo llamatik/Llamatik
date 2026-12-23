@@ -23,6 +23,11 @@ static bool read_wav_pcm16le_to_f32_mono(const char *path, std::vector<float> &o
     FILE *f = std::fopen(path, "rb");
     if (!f) return false;
 
+    std::fseek(f, 0, SEEK_END);
+    const long file_size = std::ftell(f);
+    if (file_size < 0) { std::fclose(f); return false; }
+    std::fseek(f, 0, SEEK_SET);
+
     auto rd_u32 = [&](uint32_t &v) -> bool {
         uint8_t b[4];
         if (std::fread(b, 1, 4, f) != 4) return false;
@@ -68,6 +73,7 @@ static bool read_wav_pcm16le_to_f32_mono(const char *path, std::vector<float> &o
 
         uint32_t chunk_size = 0;
         if (!rd_u32(chunk_size)) break;
+        const long body = std::ftell(f);
 
         if (std::memcmp(chunk_id, "fmt ", 4) == 0) {
             if (chunk_size < 16) { std::fclose(f); return false; }
@@ -83,18 +89,24 @@ static bool read_wav_pcm16le_to_f32_mono(const char *path, std::vector<float> &o
 
             if (!rd_u16(bits_per_sample)) { std::fclose(f); return false; }
 
-            const uint32_t consumed = 16;
-            const uint32_t extra = chunk_size > consumed ? (chunk_size - consumed) : 0;
-            if (extra > 0) std::fseek(f, (long)extra, SEEK_CUR);
+            // WAVE_FORMAT_EXTENSIBLE: the real format is the first two bytes of the subformat GUID.
+            if (audio_format == 0xFFFE && chunk_size >= 40) {
+                std::fseek(f, body + 24, SEEK_SET);
+                if (!rd_u16(audio_format)) { std::fclose(f); return false; }
+            }
+            std::fseek(f, body + (long)chunk_size, SEEK_SET);
 
             have_fmt = true;
         } else if (std::memcmp(chunk_id, "data", 4) == 0) {
-            data_bytes.resize(chunk_size);
-            if (chunk_size > 0) {
-                if (std::fread(data_bytes.data(), 1, chunk_size, f) != chunk_size) {
-                    std::fclose(f);
-                    return false;
-                }
+            // The data chunk runs to the end of the file at most, whatever its header says: a
+            // header that was never patched (size 0 or 0xFFFFFFFF, as streaming recorders write it)
+            // would otherwise read nothing or allocate 4 GB.
+            const long remaining = file_size - body;
+            const size_t n = (chunk_size == 0 || (long)chunk_size > remaining) ? (size_t)remaining : chunk_size;
+            data_bytes.resize(n);
+            if (n > 0 && std::fread(data_bytes.data(), 1, n, f) != n) {
+                std::fclose(f);
+                return false;
             }
             have_data = true;
         } else {

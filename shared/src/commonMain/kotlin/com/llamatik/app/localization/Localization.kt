@@ -232,6 +232,10 @@ interface Localization {
 
     val downloadFromUrl: String
     val importFromFile: String
+    val loraAdapterModels: String
+    val loraAdaptersHint: String
+    val loraNeedsGenerateModel: String
+    val loraLoadFailed: String
     val importFromFileUnsupported: String
     val modelUrlLabel: String
     val modelNameLabel: String
@@ -360,6 +364,78 @@ interface Localization {
     val shareDeviceEmbeddingModel: String get() = "Embeddings"
     val shareDeviceRequests: String get() = "Requests served"
     val shareDeviceActiveRequests: String get() = "Active now"
+    val shareDeviceSpeed: String get() = "Speed"
+
+    // Agent suitability chips in the model list.
+    val modelAgentRecommended: String get() = "Agent: recommended"
+    val modelAgentBasic: String get() = "Agent: basic"
+    val modelAgentNotSuitable: String get() = "Not for agent"
+    val modelRecommendedForDevice: String get() = "Recommended for this device"
+    val modelLicenseRestricted: String get() = "Non-commercial license"
+
+    // Importing a model from a Hugging Face link ("Use this model, Llamatik").
+    val hfImportTitle: String get() = "Import from Hugging Face"
+    val hfImportLoading: String get() = "Looking up the model…"
+    val hfImportChooseFile: String get() = "Choose a file"
+    val hfImportSize: String get() = "Download size"
+    val hfImportInstalled: String get() = "This model is already installed."
+    val hfImportInList: String get() = "This model is in your list but has not been downloaded."
+    val hfImportFits: String get() = "Fits this device"
+    val hfImportTooBig: String get() = "May be too large for this device"
+    val hfImportDownload: String get() = "Download model"
+    val hfImportCancel: String get() = "Cancel"
+    val hfImportOpenExisting: String get() = "Open existing model"
+    val hfImportOpenModels: String get() = "Open models"
+    val hfImportLoadModel: String get() = "Load model"
+    val hfImportDownloading: String get() = "Downloading in the background. You can close this screen."
+    val hfImportDone: String get() = "Downloaded. The model is now in your list."
+    val hfImportRetry: String get() = "Try again"
+    val hfImportClose: String get() = "Close"
+    val hfImportErrorNotFound: String get() = "That model was not found on Hugging Face."
+    val hfImportErrorGated: String get() = "This model needs you to accept its terms on Hugging Face first, so Llamatik cannot download it."
+    val hfImportErrorPrivate: String get() = "This model is private."
+    val hfImportErrorUnavailable: String get() = "Could not reach Hugging Face. Check your connection and try again."
+    val hfImportErrorNoGguf: String get() = "This repository has no GGUF files, the format Llamatik runs."
+    fun hfImportErrorFileNotFound(file: String): String = "The file from the link is not in this repository: $file"
+    val hfImportErrorFileNotSupported: String get() = "That file cannot be run on its own, for example a vision projector or one part of a split model."
+    val hfImportErrorUnsupportedKind: String get() = "Llamatik cannot import this kind of model yet."
+    val hfImportErrorInvalidLink: String get() = "This is not a valid Llamatik model link."
+    fun hfImportFiles(count: Int): String = "$count files"
+
+    // Agent web search (opt-in). English defaults; translations override.
+    val kvCacheTitle: String get() = "Remember chats"
+    val kvCacheDescription: String get() = "Keeps each chat's model memory on this device, so reopening a chat continues instantly instead of re-reading it."
+    val kvCacheClear: String get() = "Clear saved chat memory"
+    val kvCacheCleared: String get() = "Saved chat memory cleared"
+    val webSearchTitle: String get() = "Web search"
+    val webSearchDescription: String get() = "Lets the assistant search the internet and read web pages. Search text is sent to the search engine."
+    val webSearchEngine: String get() = "Search engine"
+    val webSearchSources: String get() = "Sources"
+    val agentModelFormatWarning: String get() = "This model doesn't reliably support tools or web search: it didn't answer in the expected format, so the request was interpreted from its text. The result may be wrong. A larger model usually works better."
+    val agentUnverifiedLinksWarning: String get() = "Some links in this answer were not found by searching the web, so they may not exist or may lead to other pages. Check them before relying on them. Turn on web search in Settings to look things up."
+    val webSearchFailed: String get() = "The web search didn't work, so I have nothing to show. I won't guess an answer."
+    val webAccessDeclined: String get() = "Web access was declined, so nothing was looked up."
+    val webSearchDuckDuckGo: String get() = "DuckDuckGo"
+    val webSearchBrave: String get() = "Brave Search"
+    val webSearchBraveKeyLabel: String get() = "Brave Search API key"
+    val webSearchBraveKeyHelp: String get() = "Without a key, DuckDuckGo is used."
+    val webSearchSearxng: String get() = "SearXNG"
+    val webSearchSearxngUrlLabel: String get() = "SearXNG address"
+    val webSearchSearxngHelp: String get() = "Address of your own SearXNG server, for example http://192.168.1.10:8080. It must allow JSON results (search, formats, json in its settings.yml). Without an address, DuckDuckGo is used."
+    val webSearchReadPages: String get() = "Read result pages"
+    val webSearchReadPagesHelp: String get() = "Opens the top results to read their text, which gives better answers. Those sites see this device's IP address."
+    val webSearchConsentTitle: String get() = "Allow web access?"
+    fun webSearchConsentMessage(destination: String, detail: String, isSearch: Boolean): String =
+        if (isSearch) {
+            "The assistant wants to search the web for \u201c$detail\u201d.\n\nYour search text will be sent to $destination."
+        } else {
+            "The assistant wants to read this page:\n$detail\n\nYour device will connect to $destination to download it."
+        }
+    val webSearchConsentPrivacy: String get() = "This uses the internet, so it is no longer fully on-device. The search engine and the sites involved can see your IP address and what is requested. Only the search text or page address is sent, never your chat history or files. Web pages can be wrong or try to mislead the assistant."
+    val webSearchConsentReadsPages: String get() = "To answer, a few of the result pages will also be downloaded and read, so those sites will see this device's IP address."
+    val webSearchConsentAllowAlways: String get() = "Always allow"
+    val webSearchConsentAllowOnce: String get() = "Just this time"
+    val webSearchConsentDeny: String get() = "Don't allow"
     val shareDevicePendingTitle: String get() = "Allow this device?"
     val shareDevicePendingMessage: String get() = "wants to use this device's models."
     val shareDeviceAllow: String get() = "Allow"

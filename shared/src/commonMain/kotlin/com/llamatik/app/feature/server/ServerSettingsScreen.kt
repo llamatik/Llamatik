@@ -53,6 +53,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import com.llamatik.app.feature.server.viewmodel.ServerSettingsViewModel
 import com.llamatik.app.localization.Localization
 import com.llamatik.app.localization.getCurrentLocalization
+import com.llamatik.app.permissions.rememberLocalNetworkPermissionRequester
 import com.llamatik.app.ui.icon.LlamatikIcons
 import com.llamatik.app.ui.theme.LlamatikTheme
 import com.llamatik.app.ui.theme.Typography
@@ -64,6 +65,7 @@ class ServerSettingsScreen : Screen {
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val viewModel = koinScreenModel<ServerSettingsViewModel>()
+        val localNetworkPermission = rememberLocalNetworkPermissionRequester()
         val state by viewModel.state.collectAsState()
         val loc = getCurrentLocalization()
         val snackbarHostState = remember { SnackbarHostState() }
@@ -166,7 +168,7 @@ class ServerSettingsScreen : Screen {
                                         Text(loc.stop)
                                     }
                                 } else {
-                                    Button(onClick = { viewModel.startDiscovery() }) {
+                                    Button(onClick = { localNetworkPermission.requestAndRun(onGranted = { viewModel.startDiscovery() }) }) {
                                         Text(loc.serverScan)
                                     }
                                 }

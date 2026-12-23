@@ -25,6 +25,8 @@ actual object AppStorage {
         return decode(v)
     }
 
+    actual fun absolutePath(relativePath: String): String = key(relativePath)
+
     actual fun exists(relativePath: String): Boolean {
         return localStorageGet(key(relativePath)) != null
     }
@@ -32,6 +34,8 @@ actual object AppStorage {
     actual fun delete(relativePath: String): Boolean {
         return try {
             localStorageRemove(key(relativePath))
+            // KV cache states live in IndexedDB (see the llama worker), under "kv:" + this key.
+            if (relativePath.trimStart('/').startsWith("kv_cache/")) idbRemoveKvState(key(relativePath))
             true
         } catch (_: Throwable) {
             false
@@ -60,3 +64,24 @@ private external fun localStorageSet(key: String, value: String)
     "(key) => { try { globalThis.localStorage.removeItem(key); } catch(e) {} }"
 )
 private external fun localStorageRemove(key: String)
+
+@JsFun(
+    """
+    (key) => {
+      try {
+        const req = indexedDB.open("llamatik", 1);
+        req.onsuccess = () => {
+          try {
+            const db = req.result;
+            if (!db.objectStoreNames.contains("chunks")) return;
+            const tx = db.transaction(["chunks", "meta"], "readwrite");
+            tx.objectStore("chunks").delete("kv:" + key + "#0");
+            tx.objectStore("meta").delete("kv:" + key);
+            tx.oncomplete = () => db.close();
+          } catch (e) {}
+        };
+      } catch (e) {}
+    }
+    """
+)
+private external fun idbRemoveKvState(key: String)

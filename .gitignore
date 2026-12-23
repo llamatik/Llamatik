@@ -54,3 +54,13 @@ composeApp-release.aab
 
 release/
 LLAMATIK.md
+
+# Notes to help write pull requests; not part of the project
+PR_DESCRIPTION.md
+
+# WASM engine: built from core/cmake/llamatik-wasm by :core:copyLlamatikWasmToResources (and copied into
+# composeApp by copyLlamatikEngineToWasmResources). llamatik_worker.mjs is source and stays tracked in core.
+/core/src/wasmJsMain/resources/kotlin/llamatik_wasm/llamatik_wasm.mjs
+/core/src/wasmJsMain/resources/kotlin/llamatik_wasm/llamatik_wasm.wasm
+/composeApp/src/wasmJsMain/resources/kotlin/llamatik_wasm/
+a.out.wasm

@@ -7,6 +7,8 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.llamatik.app.feature.chatbot.model.LlamaModel
+import com.llamatik.app.feature.chatbot.model.allFiles
+import com.llamatik.app.feature.chatbot.model.isSplit
 import com.llamatik.app.localization.getCurrentLocalization
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -21,10 +23,20 @@ class AndroidWorkManagerModelDownloadOrchestrator(
         val req = OneTimeWorkRequestBuilder<ModelDownloadWorker>()
             .addTag(tagFor(modelId))
             .setInputData(
-                workDataOf(
-                    ModelDownloadWorker.KEY_MODEL_ID to modelId,
-                    ModelDownloadWorker.KEY_URL to model.url
-                )
+                if (model.isSplit) {
+                    // All the files, in order, with their sizes: the worker keeps them together in a folder.
+                    workDataOf(
+                        ModelDownloadWorker.KEY_MODEL_ID to modelId,
+                        ModelDownloadWorker.KEY_URL to model.url,
+                        ModelDownloadWorker.KEY_URLS to model.allFiles.map { it.url }.toTypedArray(),
+                        ModelDownloadWorker.KEY_SIZES to model.allFiles.map { it.sizeMb * 1_000_000L }.toLongArray(),
+                    )
+                } else {
+                    workDataOf(
+                        ModelDownloadWorker.KEY_MODEL_ID to modelId,
+                        ModelDownloadWorker.KEY_URL to model.url
+                    )
+                }
             )
             .build()
 
