@@ -109,12 +109,15 @@ static std::atomic<int>   g_num_threads{4};
 static std::atomic<bool>  g_use_mmap{true};
 static std::atomic<bool>  g_flash_attention{false};
 static std::atomic<int>   g_batch_size{512};
-// 0 = CPU only; 99 = all layers on GPU (Metal on macOS desktop)
+// 0 = CPU only; 99 = all layers on GPU (Metal on Apple)
 #if defined(__APPLE__) && !defined(__ANDROID__)
-static std::atomic<int>   g_gpu_layers{99};
+static constexpr int      kPlatformGpuLayers = 99;
 #else
-static std::atomic<int>   g_gpu_layers{0};
+static constexpr int      kPlatformGpuLayers = 0;
 #endif
+// gpu_layers value from llama_generate_set_params that keeps kPlatformGpuLayers.
+static constexpr int      kGpuLayersPlatformDefault = -2;
+static std::atomic<int>   g_gpu_layers{kPlatformGpuLayers};
 
 // Session / KV bookkeeping
 static std::vector<llama_token> gen_session_tokens;
@@ -1436,7 +1439,8 @@ void llama_generate_set_params(float temperature,
     g_use_mmap.store(use_mmap,             std::memory_order_relaxed);
     g_flash_attention.store(flash_attention, std::memory_order_relaxed);
     g_batch_size.store(batch_size,         std::memory_order_relaxed);
-    g_gpu_layers.store(gpu_layers,         std::memory_order_relaxed);
+    g_gpu_layers.store(gpu_layers == kGpuLayersPlatformDefault ? kPlatformGpuLayers : gpu_layers,
+                       std::memory_order_relaxed);
 }
 
 // ===================== KV session support =====================

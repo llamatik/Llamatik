@@ -1,5 +1,6 @@
 package com.llamatik.api
 
+import com.llamatik.core.platform.GPU_LAYERS_PLATFORM_DEFAULT
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -66,7 +67,7 @@ data class UpdateParamsRequest(
     val useMmap: Boolean = true,
     val flashAttention: Boolean = false,
     val batchSize: Int = 512,
-    val gpuLayers: Int = 0,
+    val gpuLayers: Int = GPU_LAYERS_PLATFORM_DEFAULT,
 )
 
 @Serializable

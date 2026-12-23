@@ -24,6 +24,7 @@ class FakeLlamaService(
     private val streamDeltas: List<String> = listOf("hello", " world"),
     private val initMtpResult: Result<Boolean> = Result.success(true),
     private val shutdownMtpResult: Result<Unit> = Result.success(Unit),
+    private val onUpdateParams: (Int) -> Unit = {},
 ) : LlamaServicePort {
 
     override suspend fun initModel(modelPath: String) = initEmbedResult
@@ -34,7 +35,10 @@ class FakeLlamaService(
     override suspend fun generateJson(prompt: String, jsonSchema: String?) = generateJsonResult
     override suspend fun generateJsonWithContext(systemPrompt: String, contextBlock: String, userPrompt: String, jsonSchema: String?) = generateJsonWithContextResult
     override suspend fun generateContinue(prompt: String) = generateContinueResult
-    override suspend fun updateGenerateParams(temperature: Float, maxTokens: Int, topP: Float, topK: Int, repeatPenalty: Float, contextLength: Int, numThreads: Int, useMmap: Boolean, flashAttention: Boolean, batchSize: Int, gpuLayers: Int) = updateParamsResult
+    override suspend fun updateGenerateParams(temperature: Float, maxTokens: Int, topP: Float, topK: Int, repeatPenalty: Float, contextLength: Int, numThreads: Int, useMmap: Boolean, flashAttention: Boolean, batchSize: Int, gpuLayers: Int): Result<Unit> {
+        onUpdateParams(gpuLayers)
+        return updateParamsResult
+    }
     override suspend fun cancelGenerate() = cancelResult
     override suspend fun shutdown() = shutdownResult
     override suspend fun sessionReset() = sessionResetResult

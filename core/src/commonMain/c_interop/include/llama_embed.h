@@ -65,6 +65,8 @@ void llama_generate_chat_json_schema_stream(const char *system_prompt,
         llm_on_delta on_delta, llm_on_done on_done, llm_on_error on_error,
         void *user);
 
+// gpu_layers: -2 = platform default (every layer on the GPU on Apple, CPU only elsewhere),
+// 0 = CPU only, -1 = all layers, N = exactly N layers. Applies to the next model load.
 void llama_generate_set_params(float temperature, int max_tokens,
         float top_p, int top_k, float repeat_penalty, int context_length,
         int num_threads, bool use_mmap, bool flash_attention,
