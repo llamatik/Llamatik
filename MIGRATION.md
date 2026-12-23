@@ -258,6 +258,12 @@ val agent = Agent {
 // After each turn you want to save:
 // agent.memory.persist()
 
+// Keep the KV cache between rounds and turns (new; off by default, one extra context per agent).
+// Use ConversationMemory with it; call agent.close() when you are done.
+val agent = Agent {
+    reuseKvCache()
+}
+
 // Summary memory — compresses old messages via a summarizer call when window fills
 val agent = Agent {
     summaryMemory(triggerSize = 40, compressCount = 20) { prompt ->

@@ -4,6 +4,8 @@ package com.llamatik.core.platform
 
 import com.llamatik.core.platform.llama.llama_session_cancel
 import com.llamatik.core.platform.llama.llama_session_close
+import com.llamatik.core.platform.llama.llama_session_discard
+import com.llamatik.core.platform.llama.llama_session_n_past
 import com.llamatik.core.platform.llama.llama_session_reset
 import com.llamatik.core.platform.llama.llama_session_stream
 import kotlinx.cinterop.BetaInteropApi
@@ -48,6 +50,12 @@ actual class LlamaSession(private val handle: Long, actual val name: String) {
     actual fun reset() {
         llama_session_reset(handle)
     }
+
+    actual fun discard(keep: Int, count: Int): Boolean =
+        llama_session_discard(handle, keep, count)
+
+    actual val tokenCount: Int
+        get() = llama_session_n_past(handle)
 
     actual fun cancel() {
         llama_session_cancel(handle)

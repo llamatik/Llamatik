@@ -242,6 +242,9 @@ class SettingsTabScreen : Screen {
                             WebSearchSettingsSection(state, viewModel, localization)
                         }
 
+                        Spacer(Modifier.size(16.dp))
+                        KvCacheSettingsSection(state, viewModel, localization)
+
                         if (onOpenServerSettings != null || onOpenShareDevice != null) {
                             SettingsSectionHeader(localization.settingsSectionConnectivity)
                         }
