@@ -53,7 +53,8 @@ if [[ "$mode" == leaks ]]; then
 fi
 
 # GPU backends are off so that every tensor buffer lives in memory the checks can see.
-"$cmake_bin" -S "$source_dir" -B "$build_dir" "${generator[@]}" \
+# ${generator[@]+...}: an empty array is an unbound variable under set -u in bash 3.2 (macOS /bin/bash).
+"$cmake_bin" -S "$source_dir" -B "$build_dir" ${generator[@]+"${generator[@]}"} \
     -DCMAKE_BUILD_TYPE=Debug \
     "${check_options[@]}" \
     -DGGML_METAL=OFF \
