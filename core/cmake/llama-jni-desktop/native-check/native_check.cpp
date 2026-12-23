@@ -298,6 +298,26 @@ static void check_sd_jni(JNIEnv *env) {
         jbyteArray out = JNI_FN(StableDiffusionBridge, img2img)(env, nullptr, byte_array(env, 16), 64, 64,
                                                                 js(env, "a cat"), nullptr, 64, 64, 1, 1.0f, 0.5f, 1);
         check(array_len(env, out) == 0 && no_pending_exception(env), "sd jni: img2img rejects a short init image");
+
+        // A real generation, as small as the model allows. Before the GGML_MAX_NAME fix this aborted
+        // inside ggml on every platform, so no output path had ever produced an image.
+        out = JNI_FN(StableDiffusionBridge, txt2img)(env, nullptr, js(env, "a red square"), nullptr, 64, 64, 2,
+                                                     1.0f, 1);
+        const bool sized = array_len(env, out) == 64 * 64 * 4 && no_pending_exception(env);
+        check(sized, "sd jni: txt2img generates an image of the requested size");
+        if (sized) {
+            jbyte *px = env->GetByteArrayElements(out, nullptr);
+            int lo = 255, hi = 0;
+            for (int i = 0; i < 64 * 64; i++) {
+                for (int c = 0; c < 3; c++) {
+                    const int v = (uint8_t) px[i * 4 + c];
+                    lo = v < lo ? v : lo;
+                    hi = v > hi ? v : hi;
+                }
+            }
+            env->ReleaseByteArrayElements(out, px, JNI_ABORT);
+            check(hi > lo, "sd jni: the generated image is not a single flat colour");
+        }
     }
     JNI_FN(StableDiffusionBridge, release)(env, nullptr);
     sd_jni_calls_without_model(env);
@@ -321,6 +341,13 @@ static void check_sd_ios() {
     check(!vu_init("/nonexistent/a.gguf", "/nonexistent/b.gguf", 2, 1), "upscaler ios: init with missing files fails");
     int32_t total = -1;
     check(!vu_upscale(pixels, sizeof(pixels), 1, 0, 0, &total) && total == 0, "upscaler ios: upscale without a model");
+    const char *model = std::getenv("LLAMATIK_CHECK_SD");
+    if (file_exists(model) && sd_init(model, 4, nullptr, nullptr, nullptr)) {
+        uint8_t *img = sd_txt2img_rgba("a red square", nullptr, 64, 64, 2, 1.0f, 1, &w, &h, &n);
+        check(img != nullptr && w == 64 && h == 64 && n == 64 * 64 * 4,
+              "sd ios: txt2img generates an image of the requested size");
+        sd_free_bytes(img);
+    }
     sd_release();
     vu_release();
 #else

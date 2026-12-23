@@ -281,14 +281,21 @@ static llama_context *init_context_with_fallback(llama_model *m, llama_context_p
 
 // Loads the model at path and creates its context with cparams. When either step fails, retries
 // both with everything on the CPU: no GPU layers, and no KV cache or op offload to the GPU, so a
-// device that runs out of GPU memory for the KV cache still gets a working model.
+// device that runs out of GPU memory for the KV cache still gets a working model. The iOS Simulator
+// has no GPU backend, so its first attempt is already the CPU one and a retry would repeat it.
 static bool load_model_and_context(const char *path, llama_context_params cparams,
                                    llama_model **out_model, llama_context **out_ctx) {
     std::string resolved = try_resolve_existing_model_path(path);
     const char *final_path = resolved.empty() ? path : resolved.c_str();
     if (!final_path || !final_path[0] || !fs_exists_safe(fs_from_utf8(final_path))) return false;
 
-    for (const bool cpu_only : {false, true}) {
+#if TARGET_OS_SIMULATOR
+    constexpr int kAttempts = 1;
+#else
+    constexpr int kAttempts = 2;
+#endif
+    for (int attempt = 0; attempt < kAttempts; ++attempt) {
+        const bool cpu_only = attempt > 0;
         llama_model_params mp = llama_model_default_params();
         mp.n_gpu_layers = gpu_layers_or(kPlatformGpuLayers);
 
