@@ -81,6 +81,57 @@ static void release_mm_runtime() {
     mm_model = nullptr;
 }
 
+// Loads the model, its context and the mmproj with gpu_layers on the GPU. 0 keeps everything,
+// the KV cache and the image encoder included, off the GPU. Frees what it loaded on failure.
+static bool vlm_load(const char *model_path, const char *mmproj_path, int gpu_layers) {
+    const bool cpu_only = gpu_layers == 0;
+
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = gpu_layers;
+
+    VLMI("initModel: loading model %s (gpu_layers=%d)", model_path ? model_path : "(null)", gpu_layers);
+    llama_model *new_model = llama_model_load_from_file(model_path, mparams);
+    if (!new_model) {
+        VLME("initModel: failed to load model");
+        return false;
+    }
+
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx           = 8192;
+    cparams.embeddings      = false;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    cparams.offload_kqv     = !cpu_only;
+    cparams.op_offload      = !cpu_only;
+
+    llama_context *new_ctx = llama_init_from_model(new_model, cparams);
+    if (!new_ctx) {
+        VLME("initModel: failed to create llama_context");
+        llama_model_free(new_model);
+        return false;
+    }
+
+    VLMI("initModel: loading mmproj %s", mmproj_path ? mmproj_path : "(null)");
+    struct mtmd_context_params mctx_params = mtmd_context_params_default();
+    mctx_params.use_gpu       = !cpu_only;
+    mctx_params.print_timings = false;
+    mctx_params.n_threads     = 4;
+    mctx_params.warmup        = false;
+
+    mtmd_context *new_mtmd = mtmd_init_from_file(mmproj_path, new_model, mctx_params);
+    if (!new_mtmd) {
+        VLME("initModel: failed to init mtmd context");
+        llama_free(new_ctx);
+        llama_model_free(new_model);
+        return false;
+    }
+
+    release_mm_runtime();
+    mm_model = new_model;
+    mm_ctx   = new_ctx;
+    mm_mtmd  = new_mtmd;
+    return true;
+}
+
 // Re-use the StreamMethods / resolve helper pattern from llama_jni.cpp
 struct VlmStreamMethods {
     jmethodID onDelta;
@@ -281,8 +332,6 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
         JNIEnv *env, jobject,
         jstring jModelPath, jstring jMmprojPath) {
 
-    // The new model, context and mtmd context are loaded into locals, and the current ones are freed
-    // only once all three are ready, so a failed init keeps the model that was working.
     if (!jModelPath || !jMmprojPath) {
         VLME("initModel: null path argument");
         return JNI_FALSE;
@@ -294,59 +343,24 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
     }
 
     const char *modelPath  = env->GetStringUTFChars(jModelPath,  nullptr);
+    if (!modelPath) return JNI_FALSE;
     const char *mmprojPath = env->GetStringUTFChars(jMmprojPath, nullptr);
-
-    VLMI("initModel: loading model %s", modelPath ? modelPath : "(null)");
-
-    llama_model_params mparams = llama_model_default_params();
-    mparams.n_gpu_layers = llamatik_gpu_layers_or(mparams.n_gpu_layers);
-    llama_model *new_model = llama_model_load_from_file(modelPath, mparams);
-
-    if (!new_model) {
-        VLME("initModel: failed to load model");
-        env->ReleaseStringUTFChars(jModelPath,  modelPath);
-        env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
+    if (!mmprojPath) {
+        env->ReleaseStringUTFChars(jModelPath, modelPath);
         return JNI_FALSE;
     }
 
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx           = 8192;
-    cparams.embeddings      = false;
-    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
-
-    llama_context *new_ctx = llama_init_from_model(new_model, cparams);
-    if (!new_ctx) {
-        VLME("initModel: failed to create llama_context");
-        llama_model_free(new_model);
-        env->ReleaseStringUTFChars(jModelPath,  modelPath);
-        env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
-        return JNI_FALSE;
+    const int gpu_layers = llamatik_gpu_layers_or(llama_model_default_params().n_gpu_layers);
+    bool ok = vlm_load(modelPath, mmprojPath, gpu_layers);
+    if (!ok && gpu_layers != 0) {
+        VLMI("initModel: GPU load failed, retrying on the CPU");
+        ok = vlm_load(modelPath, mmprojPath, 0);
     }
-
-    VLMI("initModel: loading mmproj %s", mmprojPath ? mmprojPath : "(null)");
-
-    struct mtmd_context_params mctx_params = mtmd_context_params_default();
-    mctx_params.use_gpu       = mparams.n_gpu_layers != 0;
-    mctx_params.print_timings = false;
-    mctx_params.n_threads     = 4;
-    mctx_params.warmup        = false;
-
-    mtmd_context *new_mtmd = mtmd_init_from_file(mmprojPath, new_model, mctx_params);
 
     env->ReleaseStringUTFChars(jModelPath,  modelPath);
     env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
 
-    if (!new_mtmd) {
-        VLME("initModel: failed to init mtmd context");
-        llama_free(new_ctx);
-        llama_model_free(new_model);
-        return JNI_FALSE;
-    }
-
-    release_mm_runtime();
-    mm_model = new_model;
-    mm_ctx   = new_ctx;
-    mm_mtmd  = new_mtmd;
+    if (!ok) return JNI_FALSE;
 
     VLMI("initModel: ready. n_ctx=%u", (unsigned)llama_n_ctx(mm_ctx));
     return JNI_TRUE;
