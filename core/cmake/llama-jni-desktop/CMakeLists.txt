@@ -434,10 +434,7 @@ if(LLAMATIK_NATIVE_CHECK)
             "${REPO_ROOT}/core/src/iosMain/cpp/stable_diffusion_embed.cpp")
     endif()
     get_target_property(_jni_includes llama_jni INCLUDE_DIRECTORIES)
-    target_include_directories(llamatik_native_check PRIVATE
-        ${_jni_includes}
-        # stable_diffusion_bridge.h: the iOS C API that the harness calls directly.
-        "${REPO_ROOT}/core/src/iosMain/c_interop/include")
+    target_include_directories(llamatik_native_check PRIVATE ${_jni_includes} "${REPO_ROOT}/core/src/commonMain/cpp")
     get_target_property(_jni_links llama_jni LINK_LIBRARIES)
     target_link_libraries(llamatik_native_check PRIVATE ${_jni_links} ${JAVA_JVM_LIBRARY})
     target_compile_definitions(llamatik_native_check PRIVATE

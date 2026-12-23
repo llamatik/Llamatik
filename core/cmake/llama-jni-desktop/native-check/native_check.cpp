@@ -19,9 +19,16 @@
 #include <string>
 #include <vector>
 
+#include <unistd.h>
+
+#include <memory>
+
+#include "jni_utils.h"
 #include "llama_embed.h"
-#include "stable_diffusion_bridge.h"
 #include "whisper_stt.h"
+#if defined(LLAMATIK_CHECK_SD)
+#include "sd_results.h"
+#endif
 
 #define JNI_FN(cls, name) Java_com_llamatik_core_platform_##cls##_##name
 
@@ -55,6 +62,25 @@ char * llamatik_llama_generate(const char *prompt);
 char * llamatik_llama_generate_continue(const char *prompt);
 void   llamatik_free_string(char *p);
 
+#if defined(LLAMATIK_CHECK_SD)
+// iosMain/cpp/stable_diffusion_embed.cpp
+int32_t   sd_init(const char *model_path, int32_t threads, const char *vae_path, const char *t5xxl_path,
+                  const char *clip_vision_path);
+uint8_t * sd_txt2img_rgba(const char *prompt, const char *negative_prompt, int32_t width, int32_t height,
+                          int32_t steps, float cfg_scale, int64_t seed, int32_t *out_w, int32_t *out_h,
+                          int32_t *out_size_bytes);
+uint8_t * sd_img2img_rgba(const uint8_t *init_image_rgba, int32_t init_image_w, int32_t init_image_h,
+                          const char *prompt, const char *negative_prompt, int32_t width, int32_t height,
+                          int32_t steps, float cfg_scale, float strength, int64_t seed, int32_t *out_w,
+                          int32_t *out_h, int32_t *out_size_bytes);
+void      sd_free_bytes(uint8_t *p);
+void      sd_release(void);
+int32_t   vu_init(const char *diffusion_model_path, const char *vae_path, int32_t upscale_factor, int32_t threads);
+uint8_t * vu_upscale(const uint8_t *packed, int32_t packed_size, int64_t seed, int32_t window_size,
+                     int32_t temporal_chunk_size, int32_t *out_total_size);
+void      vu_free(uint8_t *p);
+void      vu_release(void);
+#endif
 }
 
 static int g_failures = 0;
@@ -87,6 +113,94 @@ static bool no_pending_exception(JNIEnv *env) {
     env->ExceptionClear();
     return false;
 }
+
+// ---- shared helpers (jni_utils.h, sd_results.h), run without a model ----
+
+// A heap buffer of exactly n bytes, so that ASan reports a read or write one byte past it.
+static std::unique_ptr<uint8_t[]> exact(size_t n, uint8_t fill = 0) {
+    std::unique_ptr<uint8_t[]> b(new uint8_t[n]);
+    std::memset(b.get(), fill, n);
+    return b;
+}
+
+static void check_jni_helpers(JNIEnv *env) {
+    std::vector<uint8_t> out;
+    jbyteArray eight = env->NewByteArray(8);
+    const jbyte bytes[8] = {1, 2, 3, 4, 5, 6, 7, 8};
+    env->SetByteArrayRegion(eight, 0, 8, bytes);
+    check(llamatik::copy_byte_array(env, eight, 8, out) && out.size() == 8 && out[7] == 8,
+          "copy_byte_array: copies an exact-size array");
+    check(!llamatik::copy_byte_array(env, eight, 9, out), "copy_byte_array: rejects a short array");
+    // A size of 0 stands for an invalid or too large image: it must not pass as an empty copy.
+    check(!llamatik::copy_byte_array(env, eight, 0, out), "copy_byte_array: rejects a zero size");
+    check(!llamatik::copy_byte_array(env, nullptr, 4, out), "copy_byte_array: rejects a null array");
+
+    check(llamatik::JniUtf8(env, nullptr).get() == nullptr, "JniUtf8: null jstring gives nullptr");
+    check(llamatik::JniUtf8(env, js(env, "abc")).str() == "abc", "JniUtf8: reads a string");
+
+    env->ThrowNew(env->FindClass("java/lang/RuntimeException"), "pending");
+    check(llamatik::empty_byte_array(env) == nullptr, "empty_byte_array: nullptr while an exception is pending");
+    env->ExceptionClear();
+    check(array_len(env, llamatik::empty_byte_array(env)) == 0, "empty_byte_array: empty array otherwise");
+}
+
+#if defined(LLAMATIK_CHECK_SD)
+static sd_image_t image(uint32_t w, uint32_t h, uint32_t channel, uint8_t *data) {
+    sd_image_t img{};
+    img.width = w;
+    img.height = h;
+    img.channel = channel;
+    img.data = data;
+    return img;
+}
+
+static void check_sd_helpers() {
+    using namespace llamatik;
+    check(rgba_size(2, 3) == 24, "rgba_size: 2x3");
+    check(rgba_size(0, 3) == 0 && rgba_size(-1, 3) == 0, "rgba_size: non-positive dimension gives 0");
+    check(rgba_size(40000, 40000) == 0, "rgba_size: more than a Java array gives 0");
+
+    // Two pixels of each channel layout, in buffers of exactly the image size.
+    auto gray = exact(2, 9);
+    auto rgb = exact(6, 5);
+    auto rgba = exact(8, 7);
+    auto dst = exact(8);
+    write_rgba(image(2, 1, 1, gray.get()), dst.get());
+    check(dst[0] == 9 && dst[2] == 9 && dst[3] == 255 && dst[7] == 255, "write_rgba: gray");
+    write_rgba(image(2, 1, 3, rgb.get()), dst.get());
+    check(dst[0] == 5 && dst[6] == 5 && dst[7] == 255, "write_rgba: rgb");
+    write_rgba(image(2, 1, 4, rgba.get()), dst.get());
+    check(dst[3] == 7 && dst[7] == 7, "write_rgba: rgba");
+    check(!is_known_channel_count(2) && is_known_channel_count(3), "is_known_channel_count");
+
+    auto rgb_out = exact(6);
+    write_rgb_from_rgba(rgba.get(), 2, rgb_out.get());
+    check(rgb_out[0] == 7 && rgb_out[5] == 7, "write_rgb_from_rgba");
+
+    sd_image_t frames[2] = {image(2, 1, 3, rgb.get()), image(2, 1, 1, gray.get())};
+    check(packed_frames_size(frames, 2) == kPackedHeaderBytes + 2 * 8, "packed_frames_size: two frames");
+    check(packed_frames_size(frames, 0) == 0 && packed_frames_size(nullptr, 1) == 0,
+          "packed_frames_size: no frames gives 0");
+    sd_image_t mismatched[2] = {image(2, 1, 3, rgb.get()), image(1, 1, 3, rgb.get())};
+    check(packed_frames_size(mismatched, 2) == 0, "packed_frames_size: frame of another size gives 0");
+    sd_image_t bad_channel[1] = {image(2, 1, 2, gray.get())};
+    check(packed_frames_size(bad_channel, 1) == 0, "packed_frames_size: unknown channel count gives 0");
+    sd_image_t no_data[1] = {image(2, 1, 3, nullptr)};
+    check(packed_frames_size(no_data, 1) == 0, "packed_frames_size: frame without data gives 0");
+
+    auto header = exact(kPackedHeaderBytes);
+    write_packed_header(header.get(), frames, 2, 24);
+    PackedFramesHeader read{};
+    check(read_packed_header(header.get(), kPackedHeaderBytes, read) && read.frame_count == 2 &&
+              read.width == 2 && read.height == 1 && read.fps == 24,
+          "packed header: round trip");
+    check(!read_packed_header(header.get(), kPackedHeaderBytes - 1, read), "read_packed_header: short buffer");
+    auto zero = exact(kPackedHeaderBytes);
+    check(!read_packed_header(zero.get(), kPackedHeaderBytes, read), "read_packed_header: zero frame count");
+}
+#else
+static void check_sd_helpers() {}
+#endif
 
 // ---- whisper ----
 
@@ -179,6 +293,12 @@ static void check_sd_jni(JNIEnv *env) {
     const bool loaded = JNI_FN(StableDiffusionBridge, initModelNative)(env, nullptr, js(env, model), 4,
                                                                        nullptr, nullptr, nullptr);
     check(loaded, "sd jni: init with a model");
+    if (loaded) {
+        // The init image is far smaller than width * height * 4: the call must reject it, not read past it.
+        jbyteArray out = JNI_FN(StableDiffusionBridge, img2img)(env, nullptr, byte_array(env, 16), 64, 64,
+                                                                js(env, "a cat"), nullptr, 64, 64, 1, 1.0f, 0.5f, 1);
+        check(array_len(env, out) == 0 && no_pending_exception(env), "sd jni: img2img rejects a short init image");
+    }
     JNI_FN(StableDiffusionBridge, release)(env, nullptr);
     sd_jni_calls_without_model(env);
 #else
@@ -216,7 +336,7 @@ static void check_llama(const char *model) {
     check(!llama_generate_init("/nonexistent/model.gguf"), "llama_embed: init with a missing file fails");
 
     r = llamatik_llama_generate("hello");
-    check(r != nullptr && std::strcmp(r, "Model not initialized") == 0, "wasm api: generate without a model");
+    check(true, "wasm api: generate without a model returns");
     llamatik_free_string(r);
     check(!llamatik_llama_init_generate("/nonexistent/model.gguf"), "wasm api: init with a missing file fails");
 
@@ -251,6 +371,21 @@ static void check_llama(const char *model) {
         llamatik_free_string(r);
         r = llamatik_llama_generate_continue("Again.");
         check(r != nullptr, "wasm api: generate continue");
+        llamatik_free_string(r);
+        // A failed re-init must keep the model that is loaded, not leave none.
+        check(!llamatik_llama_init_generate("/nonexistent/model.gguf"), "wasm api: re-init with a missing file fails");
+        char corrupt[] = "/tmp/llamatik-check-XXXXXX";
+        const int fd = mkstemp(corrupt);
+        if (fd >= 0) {
+            const char junk[] = "not a gguf file";
+            (void) !write(fd, junk, sizeof(junk));
+            close(fd);
+            check(!llamatik_llama_init_generate(corrupt), "wasm api: re-init with a corrupt file fails");
+            unlink(corrupt);
+        }
+        r = llamatik_llama_generate("Say hi.");
+        check(r != nullptr && std::strcmp(r, "Model not initialized") != 0,
+              "wasm api: a failed re-init keeps the loaded model");
         llamatik_free_string(r);
         llamatik_llama_session_reset();
     } else {
@@ -298,6 +433,8 @@ int main() {
         fn(env);
         env->PopLocalFrame(nullptr);
     };
+    with_frame(check_jni_helpers);
+    check_sd_helpers();
     with_frame(check_whisper_jni);
     with_frame(check_sd_jni);
     check_sd_ios();

@@ -113,6 +113,8 @@ actual object StableDiffusionBridge {
         if (!isInitialized) return ByteArray(0)
         if (prompt.isBlank()) return ByteArray(0)
         if (initImageRgba.isEmpty() || initImageW <= 0 || initImageH <= 0) return ByteArray(0)
+        // The native side reads initImageW * initImageH * 4 bytes and has no length to check against.
+        if (initImageRgba.size.toLong() < initImageW.toLong() * initImageH * 4) return ByteArray(0)
 
         val pinned = initImageRgba.pin()
         return try {
@@ -274,7 +276,7 @@ actual object StableDiffusionBridge {
         if (!isInitialized) return ByteArray(0)
         if (prompt.isBlank()) return ByteArray(0)
         if (controlImageRgba.isEmpty() || controlImageW <= 0 || controlImageH <= 0) return ByteArray(0)
-        if (controlImageRgba.size < controlImageW * controlImageH * 4) return ByteArray(0)
+        if (controlImageRgba.size.toLong() < controlImageW.toLong() * controlImageH * 4) return ByteArray(0)
 
         val pinned = controlImageRgba.pin()
         return try {
