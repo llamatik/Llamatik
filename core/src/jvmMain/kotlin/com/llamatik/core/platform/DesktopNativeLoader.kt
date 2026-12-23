@@ -3,6 +3,10 @@ package com.llamatik.core.platform
 import java.io.File
 import java.util.Locale
 
+internal class JniLibrary(load: () -> String) {
+    val name: String by lazy(load)
+}
+
 /**
  * Picks and loads the desktop JNI library that fits the machine.
  *
@@ -62,21 +66,19 @@ internal object DesktopNativeLoader {
     private fun readCpuInfo(): String? =
         runCatching { File("/proc/cpuinfo").takeIf { it.canRead() }?.readText() }.getOrNull()
 
-    /**
-     * Extracts and loads the best JNI library. With [loadCompanions], every other library listed in
-     * `native-libs.txt` is loaded first (shared ggml/llama libs on platforms that ship them).
-     * @return the base name that was loaded, e.g. `llama_jni_compat`
-     */
-    fun loadJni(loadCompanions: Boolean = false): String {
+    private val jni = JniLibrary(::extractAndLoadJni)
+
+    fun loadJni(): String = jni.name
+
+    private fun extractAndLoadJni(): String {
         val platform = platform()
-        val arch = System.getProperty("os.arch").lowercase(Locale.ROOT)
-        val cpuinfo = readCpuInfo()
         val resourceRoot = "/native/$platform"
         val tempDir = kotlin.io.path.createTempDirectory(prefix = "llamatik_${platform}_").toFile().also { it.deleteOnExit() }
+        nativeResourceNames(platform).filterNot { it.contains(BASE) }
+            .forEach { System.load(extract(resourceRoot, it, tempDir).absolutePath) }
 
-        val listed = nativeResourceNames(platform)
-        val companions = if (loadCompanions) listed.filterNot { it.contains(BASE) }.map { extract(resourceRoot, it, tempDir) } else emptyList()
-        companions.forEach { System.load(it.absolutePath) }
+        val arch = System.getProperty("os.arch").lowercase(Locale.ROOT)
+        val cpuinfo = readCpuInfo()
 
         val missing = missingBaseline(cpuinfo, platform, arch)
         val tried = candidates(platform, arch, cpuinfo, vulkanAllowed())
