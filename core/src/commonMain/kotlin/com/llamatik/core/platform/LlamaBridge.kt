@@ -1,7 +1,8 @@
 package com.llamatik.core.platform
 
-import com.llamatik.core.platform.LlamaBridge.initGenerateModel
 
+/** [LlamaBridge.updateGenerateParams] gpuLayers value that keeps the platform's own default. */
+const val GPU_LAYERS_PLATFORM_DEFAULT: Int = -2
 
 @Suppress("EXPECT_ACTUAL_CLASSIFIERS_ARE_IN_BETA_WARNING")
 expect object LlamaBridge {
@@ -54,10 +55,18 @@ expect object LlamaBridge {
     /** Clears KV/session state but keeps the model/context loaded. */
     fun sessionReset(): Boolean
 
-    /** Saves KV/session state to a file path. */
+    /**
+     * Saves KV/session state to a file path. Restore it with [sessionLoad] for the same model and
+     * context settings; anything else fails to load. On WASM [path] is an IndexedDB key and the
+     * call only queues the work, see the WASM implementation.
+     */
     fun sessionSave(path: String): Boolean
 
-    /** Loads KV/session state from a file path. */
+    /**
+     * Loads KV/session state from a file path. On failure the session is cleared. Later
+     * [generateContinueStream] calls reuse the longest prefix shared with the restored tokens, so
+     * edited history is re-decoded from the first difference.
+     */
     fun sessionLoad(path: String): Boolean
 
     /**
@@ -119,10 +128,45 @@ expect object LlamaBridge {
      */
     fun shutdownMtp()
 
+    // ===================== LoRA adapters =====================
+
+    /**
+     * Loads a LoRA adapter (GGUF, e.g. exported by Unsloth or llama.cpp's `convert_lora_to_gguf.py`)
+     * and applies it on top of the loaded generate model. Must be called after [initGenerateModel].
+     * The adapter must have been trained for the same base model that is loaded.
+     *
+     * Adapters can be stacked; each keeps its own [scale]. Loading, rescaling or unloading an
+     * adapter clears cached KV state (the main context and every [LlamaSession]), because the cache
+     * was computed with the previous weights. Calls wait for running generations to stop first.
+     * Adapters are dropped automatically when the model is reloaded or shut down.
+     *
+     * @param path  Path to the adapter `.gguf`.
+     * @param scale Strength of the adapter, 1.0 = as trained. 0.0 loads it disabled.
+     * @return A handle (>= 1) for the other LoRA calls, or -1 on failure (no model loaded,
+     *         file missing/invalid, or adapter trained for a different base model).
+     *         On WASM the load runs in the worker, so the handle is returned at once and a failed load only
+     *         shows later (the handle stops working). [path] is an IndexedDB key there: the adapter must be
+     *         downloaded first, like a model.
+     */
+    fun loadLoraAdapter(path: String, scale: Float = 1.0f): Int
+
+    /** Changes the strength of a loaded adapter. `0f` disables it without unloading, so it can be swapped back cheaply. */
+    fun setLoraAdapterScale(handle: Int, scale: Float): Boolean
+
+    /** Detaches and frees a loaded adapter. Returns false if [handle] is unknown. */
+    fun unloadLoraAdapter(handle: Int): Boolean
+
+    /** Detaches and frees every loaded adapter, returning to the plain base model. */
+    fun clearLoraAdapters()
+
     fun shutdown()
 
     fun nativeCancelGenerate()
 
+    /**
+     * Sets the generation parameters. [gpuLayers] takes effect on the next model load;
+     * [GPU_LAYERS_PLATFORM_DEFAULT] keeps the platform default.
+     */
     fun updateGenerateParams(
         temperature: Float,
         maxTokens: Int,
@@ -134,7 +178,7 @@ expect object LlamaBridge {
         useMmap: Boolean,
         flashAttention: Boolean,
         batchSize: Int,
-        gpuLayers: Int = 0,
+        gpuLayers: Int = GPU_LAYERS_PLATFORM_DEFAULT,
     )
 }
 

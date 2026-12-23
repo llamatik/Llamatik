@@ -71,17 +71,21 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Passes a `llamatik://` link to the shared code, which validates it; anything else is ignored here.
+     * Passes a `https://www.llamatik.com/open_from_hf` or `llamatik://` link to the shared code, which
+     * validates it (host, path and parameters); any other kind of intent is ignored here.
      * The link is cleared from the intent afterwards so it is not handled twice, and a link replayed by
      * the system when the app is reopened from the recent apps list is not handled at all.
      */
     private fun handleLink(intent: Intent?) {
         val data = intent?.data ?: return
-        if (!HuggingFaceLink.SCHEME.equals(data.scheme, ignoreCase = true)) return
+        if (!isModelLinkScheme(data.scheme)) return
         val fromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (!fromHistory) IncomingLinks.handle(data.toString())
         intent.data = null
     }
+
+    private fun isModelLinkScheme(scheme: String?): Boolean =
+        HuggingFaceLink.SCHEME.equals(scheme, ignoreCase = true) || HuggingFaceLink.WEB_SCHEME.equals(scheme, ignoreCase = true)
 
     private fun copyModelFromResources(
         context: Context,

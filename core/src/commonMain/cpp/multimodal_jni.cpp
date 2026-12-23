@@ -4,13 +4,17 @@
 #include "mtmd-helper.h"
 
 #include <string>
-#include <sstream>
 #include <atomic>
 #include <algorithm>
 #include <cstring>
 #include <cstdlib>
 #include <cstdio>
 #include <cstdarg>
+#include <memory>
+
+// From llama_embed.cpp: the gpu_layers value set through llama_generate_set_params, or
+// platform_default when the caller kept the default.
+extern "C" int llamatik_gpu_layers_or(int platform_default);
 
 // Returns the byte length of the longest valid UTF-8 prefix of [data, data+len).
 // Trailing incomplete multi-byte sequences are excluded.
@@ -67,6 +71,67 @@ static std::atomic<bool>     mm_cancel        {false};
 //                              HELPERS
 // ===================================================================================
 
+// Free the multimodal runtime, keeping the backend up. The frees accept null.
+static void release_mm_runtime() {
+    mtmd_free(mm_mtmd);
+    llama_free(mm_ctx);
+    llama_model_free(mm_model);
+    mm_mtmd  = nullptr;
+    mm_ctx   = nullptr;
+    mm_model = nullptr;
+}
+
+// Loads the model, its context and the mmproj with gpu_layers on the GPU. 0 keeps everything,
+// the KV cache and the image encoder included, off the GPU. Frees what it loaded on failure.
+static bool vlm_load(const char *model_path, const char *mmproj_path, int gpu_layers) {
+    const bool cpu_only = gpu_layers == 0;
+
+    llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = gpu_layers;
+
+    VLMI("initModel: loading model %s (gpu_layers=%d)", model_path ? model_path : "(null)", gpu_layers);
+    llama_model *new_model = llama_model_load_from_file(model_path, mparams);
+    if (!new_model) {
+        VLME("initModel: failed to load model");
+        return false;
+    }
+
+    llama_context_params cparams = llama_context_default_params();
+    cparams.n_ctx           = 8192;
+    cparams.embeddings      = false;
+    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
+    cparams.offload_kqv     = !cpu_only;
+    cparams.op_offload      = !cpu_only;
+
+    llama_context *new_ctx = llama_init_from_model(new_model, cparams);
+    if (!new_ctx) {
+        VLME("initModel: failed to create llama_context");
+        llama_model_free(new_model);
+        return false;
+    }
+
+    VLMI("initModel: loading mmproj %s", mmproj_path ? mmproj_path : "(null)");
+    struct mtmd_context_params mctx_params = mtmd_context_params_default();
+    mctx_params.use_gpu       = !cpu_only;
+    mctx_params.print_timings = false;
+    mctx_params.n_threads     = 4;
+    mctx_params.warmup        = false;
+
+    mtmd_context *new_mtmd = mtmd_init_from_file(mmproj_path, new_model, mctx_params);
+    if (!new_mtmd) {
+        VLME("initModel: failed to init mtmd context");
+        llama_free(new_ctx);
+        llama_model_free(new_model);
+        return false;
+    }
+
+    release_mm_runtime();
+    mm_model = new_model;
+    mm_ctx   = new_ctx;
+    mm_mtmd  = new_mtmd;
+    return true;
+}
+
 // Re-use the StreamMethods / resolve helper pattern from llama_jni.cpp
 struct VlmStreamMethods {
     jmethodID onDelta;
@@ -83,11 +148,28 @@ static bool resolve_vlm_stream_methods(JNIEnv *env, jobject cb, VlmStreamMethods
     return m.onDelta && m.onComplete && m.onError;
 }
 
+// Wraps the image marker and the user's prompt in the model's chat template, as a user turn followed
+// by the start of the assistant turn. Instruction-tuned vision models need that framing: given the bare
+// text, some (Qwen3-Omni, for one) end their answer at once and the caller receives nothing. Falls back
+// to the bare text when the model has no template or llama.cpp does not recognise it.
 static std::string build_vlm_prompt(const char *user_prompt) {
-    std::ostringstream oss;
-    oss << mtmd_default_marker() << "\n";
-    oss << (user_prompt && user_prompt[0] ? user_prompt : "Describe this image.");
-    return oss.str();
+    std::string content = mtmd_default_marker();
+    content += "\n";
+    content += (user_prompt && user_prompt[0] ? user_prompt : "Describe this image.");
+
+    const char *tmpl = mm_model ? llama_model_chat_template(mm_model, nullptr) : nullptr;
+    if (!tmpl) return content;
+
+    llama_chat_message msg{"user", content.c_str()};
+    std::string buf(content.size() * 2 + 512, '\0');
+    int32_t n = llama_chat_apply_template(tmpl, &msg, 1, true, buf.data(), (int32_t)buf.size());
+    if (n > (int32_t)buf.size()) {
+        buf.resize((size_t)n);
+        n = llama_chat_apply_template(tmpl, &msg, 1, true, buf.data(), (int32_t)buf.size());
+    }
+    if (n < 0) return content;
+    buf.resize((size_t)n);
+    return buf;
 }
 
 // Core streaming after image tokens are prefilled.
@@ -153,12 +235,14 @@ static void stream_vlm(
     const int          n_ctx    = (int)llama_n_ctx(mm_ctx);
     const int          max_toks = 640;
 
-    llama_sampler *sampler = llama_sampler_chain_init(llama_sampler_chain_default_params());
-    llama_sampler_chain_add(sampler, llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128, 1.10f, 0.0f, 0.10f));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_k(40));
-    llama_sampler_chain_add(sampler, llama_sampler_init_top_p(0.90f, 1));
-    llama_sampler_chain_add(sampler, llama_sampler_init_temp(0.35f));
-    llama_sampler_chain_add(sampler, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
+    std::unique_ptr<llama_sampler, decltype(&llama_sampler_free)> sampler(
+            llama_sampler_chain_init(llama_sampler_chain_default_params()),
+            llama_sampler_free);
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_penalties(llama_vocab_n_tokens(vocab), 128, 1.10f, 0.0f, 0.10f));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_k(40));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_top_p(0.90f, 1));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_temp(0.35f));
+    llama_sampler_chain_add(sampler.get(), llama_sampler_init_dist(LLAMA_DEFAULT_SEED));
 
     char        piece_buf[512];
     char        spec_buf[64];
@@ -168,7 +252,7 @@ static void stream_vlm(
         if (mm_cancel.load(std::memory_order_relaxed)) break;
         if (n_past >= n_ctx) break;
 
-        llama_token tok = llama_sampler_sample(sampler, mm_ctx, -1);
+        llama_token tok = llama_sampler_sample(sampler.get(), mm_ctx, -1);
         if (tok < 0 || llama_vocab_is_eog(vocab, tok)) break;
 
         // Check for EOT special pieces
@@ -182,7 +266,7 @@ static void stream_vlm(
             }
         }
 
-        llama_sampler_accept(sampler, tok);
+        llama_sampler_accept(sampler.get(), tok);
 
         int nn = llama_token_to_piece(vocab, tok, piece_buf, (int)sizeof(piece_buf), 0, 0);
         if (nn > 0) {
@@ -197,6 +281,10 @@ static void stream_vlm(
                     env->CallVoidMethod(jCallback, m.onDelta, delta);
                     env->DeleteLocalRef(delta);
                 }
+                // A callback that threw leaves its exception pending, and no further JNI call may
+                // be made while it is. Stop here; the exception reaches the Kotlin caller when the
+                // native call returns.
+                if (env->ExceptionCheck()) return;
             }
         }
 
@@ -210,15 +298,12 @@ static void stream_vlm(
 
         if (llama_decode(mm_ctx, step) != 0) {
             llama_batch_free(step);
-            llama_sampler_free(sampler);
             env->CallVoidMethod(jCallback, m.onError,
                     env->NewStringUTF("llama_decode failed mid-stream"));
             return;
         }
         llama_batch_free(step);
     }
-
-    llama_sampler_free(sampler);
 
     // Flush any leftover bytes before signalling completion (only the valid UTF-8 prefix).
     if (!utf8_tail.empty()) {
@@ -233,6 +318,7 @@ static void stream_vlm(
         }
     }
 
+    if (env->ExceptionCheck()) return;
     env->CallVoidMethod(jCallback, m.onComplete);
 }
 
@@ -246,11 +332,6 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
         JNIEnv *env, jobject,
         jstring jModelPath, jstring jMmprojPath) {
 
-    // Release previously loaded resources
-    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
-    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
-    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
-
     if (!jModelPath || !jMmprojPath) {
         VLME("initModel: null path argument");
         return JNI_FALSE;
@@ -262,54 +343,24 @@ Java_com_llamatik_core_platform_MultimodalBridge_initModel(
     }
 
     const char *modelPath  = env->GetStringUTFChars(jModelPath,  nullptr);
+    if (!modelPath) return JNI_FALSE;
     const char *mmprojPath = env->GetStringUTFChars(jMmprojPath, nullptr);
-
-    VLMI("initModel: loading model %s", modelPath ? modelPath : "(null)");
-
-    llama_model_params mparams = llama_model_default_params();
-    mm_model = llama_model_load_from_file(modelPath, mparams);
-
-    if (!mm_model) {
-        VLME("initModel: failed to load model");
-        env->ReleaseStringUTFChars(jModelPath,  modelPath);
-        env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
+    if (!mmprojPath) {
+        env->ReleaseStringUTFChars(jModelPath, modelPath);
         return JNI_FALSE;
     }
 
-    llama_context_params cparams = llama_context_default_params();
-    cparams.n_ctx           = 8192;
-    cparams.embeddings      = false;
-    cparams.flash_attn_type = LLAMA_FLASH_ATTN_TYPE_DISABLED;
-
-    mm_ctx = llama_init_from_model(mm_model, cparams);
-    if (!mm_ctx) {
-        VLME("initModel: failed to create llama_context");
-        llama_model_free(mm_model);
-        mm_model = nullptr;
-        env->ReleaseStringUTFChars(jModelPath,  modelPath);
-        env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
-        return JNI_FALSE;
+    const int gpu_layers = llamatik_gpu_layers_or(llama_model_default_params().n_gpu_layers);
+    bool ok = vlm_load(modelPath, mmprojPath, gpu_layers);
+    if (!ok && gpu_layers != 0) {
+        VLMI("initModel: GPU load failed, retrying on the CPU");
+        ok = vlm_load(modelPath, mmprojPath, 0);
     }
-
-    VLMI("initModel: loading mmproj %s", mmprojPath ? mmprojPath : "(null)");
-
-    struct mtmd_context_params mctx_params = mtmd_context_params_default();
-    mctx_params.use_gpu       = true;
-    mctx_params.print_timings = false;
-    mctx_params.n_threads     = 4;
-    mctx_params.warmup        = false;
-
-    mm_mtmd = mtmd_init_from_file(mmprojPath, mm_model, mctx_params);
 
     env->ReleaseStringUTFChars(jModelPath,  modelPath);
     env->ReleaseStringUTFChars(jMmprojPath, mmprojPath);
 
-    if (!mm_mtmd) {
-        VLME("initModel: failed to init mtmd context");
-        llama_free(mm_ctx);          mm_ctx   = nullptr;
-        llama_model_free(mm_model);  mm_model = nullptr;
-        return JNI_FALSE;
-    }
+    if (!ok) return JNI_FALSE;
 
     VLMI("initModel: ready. n_ctx=%u", (unsigned)llama_n_ctx(mm_ctx));
     return JNI_TRUE;
@@ -391,9 +442,7 @@ extern "C"
 JNIEXPORT void JNICALL
 Java_com_llamatik_core_platform_MultimodalBridge_release(
         JNIEnv * /*env*/, jobject /*thiz*/) {
-    if (mm_mtmd)  { mtmd_free(mm_mtmd);         mm_mtmd  = nullptr; }
-    if (mm_ctx)   { llama_free(mm_ctx);          mm_ctx   = nullptr; }
-    if (mm_model) { llama_model_free(mm_model);  mm_model = nullptr; }
+    release_mm_runtime();
     if (mm_backend_inited) {
         llama_backend_free();
         mm_backend_inited = false;

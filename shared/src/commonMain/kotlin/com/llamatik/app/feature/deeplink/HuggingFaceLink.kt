@@ -31,17 +31,27 @@ sealed interface LinkParseResult {
 }
 
 /**
- * Reads `llamatik://open_from_hf?model=<owner/repo>[&file=<path>]`, the contract of Hugging Face's
- * "Local Apps" deep link.
+ * Reads the link of Hugging Face's "Use this model, Llamatik" entry:
  *
- * Only that scheme and route are accepted, with only those two parameters, each at most once. Nothing here
- * is a download address or a place on disk: the repository is a Hugging Face id and the file a relative path
- * inside it, and the file is later looked up in that repository's own file list, never fetched by the text
- * of the link.
+ * - `https://www.llamatik.com/open_from_hf?model=<owner/repo>[&file=<path>]`, the canonical link. On Android and
+ *   iOS the system opens the app for it when the domain is verified; elsewhere it opens a web page that offers
+ *   the next step.
+ * - `llamatik://open_from_hf?...`, the same request through the app's own scheme. The web page uses it for
+ *   "Open in Llamatik", and desktop systems register it.
+ *
+ * Only those two forms are accepted: for the web form the exact host and path, no port and no user name,
+ * and in both forms only the `model` and `file` parameters, each at most once. Nothing here is a download
+ * address or a place on disk: the repository is a Hugging Face id and the file a relative path inside it, and
+ * the file is later looked up in that repository's own file list, never fetched by the text of the link.
  */
 object HuggingFaceLink {
     const val SCHEME = "llamatik"
     const val ROUTE = "open_from_hf"
+
+    /** The one web address that opens the app. `llamatik.com` without `www` is not accepted. */
+    const val WEB_SCHEME = "https"
+    const val WEB_HOST = "www.llamatik.com"
+    const val WEB_PATH = "/open_from_hf"
 
     private const val MAX_LINK_LENGTH = 2_048
     private const val MAX_FILE_LENGTH = 256
@@ -60,13 +70,24 @@ object HuggingFaceLink {
 
         val schemeEnd = raw.indexOf("://")
         if (schemeEnd <= 0) return LinkParseResult.Rejected(LinkRejection.NotALlamatikLink)
-        if (!raw.substring(0, schemeEnd).equals(SCHEME, ignoreCase = true)) {
-            return LinkParseResult.Rejected(LinkRejection.NotALlamatikLink)
-        }
+        val scheme = raw.substring(0, schemeEnd).lowercase()
 
+        // What follows the scheme, without a fragment (it is never part of the request).
         val afterScheme = raw.substring(schemeEnd + 3).substringBefore('#')
-        val route = afterScheme.substringBefore('?').trimEnd('/')
-        if (!route.equals(ROUTE, ignoreCase = true)) return LinkParseResult.Rejected(LinkRejection.UnsupportedRoute)
+        val beforeQuery = afterScheme.substringBefore('?')
+        when (scheme) {
+            SCHEME -> if (!beforeQuery.trimEnd('/').equals(ROUTE, ignoreCase = true)) {
+                return LinkParseResult.Rejected(LinkRejection.UnsupportedRoute)
+            }
+            WEB_SCHEME -> {
+                // Host and path are compared as written: no port, no user name, no encoded or extra segments.
+                val host = beforeQuery.substringBefore('/')
+                if (!host.equals(WEB_HOST, ignoreCase = true)) return LinkParseResult.Rejected(LinkRejection.NotALlamatikLink)
+                val path = if ('/' in beforeQuery) "/" + beforeQuery.substringAfter('/') else ""
+                if (path != WEB_PATH) return LinkParseResult.Rejected(LinkRejection.UnsupportedRoute)
+            }
+            else -> return LinkParseResult.Rejected(LinkRejection.NotALlamatikLink)
+        }
 
         val query = if ('?' in afterScheme) afterScheme.substringAfter('?') else ""
         val parameters = linkedMapOf<String, String>()

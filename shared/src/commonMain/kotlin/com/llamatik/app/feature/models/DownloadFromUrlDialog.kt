@@ -56,6 +56,7 @@ fun DownloadFromUrlDialog(
             ModelCategory.StableDiffusion -> localization.imageGenerationModels
             ModelCategory.Vlm -> localization.vlmModels
             ModelCategory.Embed -> localization.embedModels
+            ModelCategory.Lora -> localization.loraAdapterModels
         }
     }
 

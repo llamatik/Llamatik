@@ -422,11 +422,18 @@ val wasmEngineFromLibrary = project(":core")
 val wasmEngineTargetDir = project.layout.projectDirectory
     .dir("src/wasmJsMain/resources/kotlin/llamatik_wasm")
 
+// The worker is source that lives in :core. It is copied here, never edited here, so the app cannot end up
+// with an older worker than the engine it was built with.
+val wasmWorkerFromCore = project(":core").layout.projectDirectory
+    .file("src/wasmJsMain/resources/kotlin/llamatik_wasm/llamatik_worker.mjs")
+
 val copyLlamatikEngineToWasmResources by tasks.registering(Copy::class) {
     dependsOn(":core:buildLlamatikWasm")
 
-    from(wasmEngineFromLibrary)
-    include("llamatik_wasm.mjs", "llamatik_wasm.wasm")
+    from(wasmEngineFromLibrary) {
+        include("llamatik_wasm.mjs", "llamatik_wasm.wasm")
+    }
+    from(wasmWorkerFromCore)
 
     into(wasmEngineTargetDir)
 

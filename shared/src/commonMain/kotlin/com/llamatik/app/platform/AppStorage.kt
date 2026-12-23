@@ -16,6 +16,13 @@ expect object AppStorage {
     /** Whether the file exists. */
     fun exists(relativePath: String): Boolean
 
+    /**
+     * Absolute location of [relativePath], for native code that needs a real file path (llama.cpp
+     * state files). Parent directories are created. On the web there are no files: the result is a
+     * storage key and only meaningful to the bridge that receives it.
+     */
+    fun absolutePath(relativePath: String): String
+
     /** Delete the file if it exists. */
     fun delete(relativePath: String): Boolean
 }
