@@ -520,7 +520,7 @@ All sampling and hardware parameters are set via `updateGenerateParams`. Paramet
 | `useMmap` | `true` | Memory-map model weights instead of loading into RAM *(reload required)* |
 | `flashAttention` | `false` | Enable Flash Attention for faster, more memory-efficient attention *(reload required)* |
 | `batchSize` | `512` | Token batch size for prompt processing — larger = faster prefill, more RAM *(reload required)* |
-| `gpuLayers` | `GPU_LAYERS_PLATFORM_DEFAULT` | Transformer layers to offload to GPU. `GPU_LAYERS_PLATFORM_DEFAULT` = every layer on Apple (Metal), CPU only elsewhere; `0` = CPU only, `-1` = all layers (Metal / CUDA), `N` = exactly N layers *(reload required, ignored on WASM)* |
+| `gpuLayers` | `GPU_LAYERS_PLATFORM_DEFAULT` | Transformer layers to offload to GPU. `GPU_LAYERS_PLATFORM_DEFAULT` = every layer on Apple (Metal), CPU only elsewhere; `0` = CPU only, `-1` = all layers (Metal / CUDA), `N` = exactly N layers. Also applies to `MultimodalBridge.initModel`, whose default is every layer *(reload required, ignored on WASM)* |
 
 On WASM the sampling parameters (`temperature`, `maxTokens`, `topP`, `topK`, `repeatPenalty`) apply to every request; `numThreads`, `useMmap`, `flashAttention` and `gpuLayers` have no effect in the browser.
 

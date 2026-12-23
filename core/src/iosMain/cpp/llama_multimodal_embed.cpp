@@ -20,6 +20,10 @@
 #include <atomic>
 #include <algorithm>
 
+// From llama_embed.cpp: the gpu_layers value set through llama_generate_set_params, or
+// platform_default when the caller kept the default.
+extern "C" int llamatik_gpu_layers_or(int platform_default);
+
 // ===================== Logging =====================
 
 static void vlm_log(const char *fmt, ...) {
@@ -219,6 +223,7 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
 
     VLMI("vlm_init: loading model %s", model_path);
     llama_model_params mparams = llama_model_default_params();
+    mparams.n_gpu_layers = llamatik_gpu_layers_or(mparams.n_gpu_layers);
 
 #if TARGET_OS_SIMULATOR
     mparams.load_mode    = LLAMA_LOAD_MODE_NONE;
@@ -245,14 +250,10 @@ bool vlm_init(const char *model_path, const char *mmproj_path) {
 
     VLMI("vlm_init: loading mmproj %s", mmproj_path);
     struct mtmd_context_params mctx_params = mtmd_context_params_default();
-    mctx_params.use_gpu       = true;
+    mctx_params.use_gpu       = mparams.n_gpu_layers != 0;
     mctx_params.print_timings = false;
     mctx_params.n_threads     = 4;
     mctx_params.warmup        = false;
-
-#if TARGET_OS_SIMULATOR
-    mctx_params.use_gpu = false;
-#endif
 
     mtmd_context *new_mtmd = mtmd_init_from_file(mmproj_path, new_model, mctx_params);
     if (!new_mtmd) {
