@@ -4,7 +4,7 @@
   var $ = function (s, r) { return (r || document).querySelector(s); };
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var LT = window.LT || {};
-  var REPO = 'ferranpons/Llamatik';
+  var REPO = 'llamatik/Llamatik';
 
   /* recommend the visitor's platform */
   var ua = navigator.userAgent || '', p = navigator.platform || '', os = 'web';

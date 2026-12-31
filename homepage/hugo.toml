@@ -184,7 +184,7 @@ weight = 2
 
 [[menu.main]]
 name = "Github"
-url = "https://github.com/ferranpons/Llamatik"
+url = "https://github.com/llamatik/Llamatik"
 weight = 3
 
 [[menu.main]]

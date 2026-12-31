@@ -23,9 +23,9 @@ items:
   - q: "Llamatik 免费吗？许可证是什么？"
     a: "应用免费，且无需账号。源代码在 MIT 许可证下开源；Llamatik 的名称、标志和视觉素材为专有内容，受另一份许可证约束。Llamatik Code 提供免费版，以及包含更多功能的付费 Pro 版。"
   - q: "可以在我自己的应用中使用 Llamatik 吗？"
-    a: "可以。将 `com.llamatik:core`（推理）、`com.llamatik:sdk`（对话、模型、RAG、智能体）或 `com.llamatik:sdk-agent` 添加到 Kotlin Multiplatform 项目即可；它们支持 Android、iOS、桌面端和 WASM。请参阅[文档](https://docs.llamatik.com)和 [GitHub](https://github.com/ferranpons/Llamatik)。"
+    a: "可以。将 `com.llamatik:core`（推理）、`com.llamatik:sdk`（对话、模型、RAG、智能体）或 `com.llamatik:sdk-agent` 添加到 Kotlin Multiplatform 项目即可；它们支持 Android、iOS、桌面端和 WASM。请参阅[文档](https://docs.llamatik.com)和 [GitHub](https://github.com/llamatik/Llamatik)。"
   - q: "首页的提示词输入框是如何工作的？"
     a: "按下 Enter 后，你可以选择由谁来回答：网页版、已下载的应用（会复制你的提示词），或者仅复制。对于网页版，文本通过 URL 片段（`#` 之后的部分）传递给页面，浏览器绝不会将其发送到任何服务器。首次使用时，网页版仍需将模型下载到你的浏览器中。"
   - q: "在哪里可以获得帮助或报告错误？"
-    a: "请在 [GitHub](https://github.com/ferranpons/Llamatik/issues) 上提交 issue，或通过[联系页面](/contact/)与我们联系。"
+    a: "请在 [GitHub](https://github.com/llamatik/Llamatik/issues) 上提交 issue，或通过[联系页面](/contact/)与我们联系。"
 ---

@@ -151,7 +151,7 @@ Llamatik زمانی ایده‌آل است که به این موارد نیاز 
 جایگزین مدل‌های بزرگ ابری نیست؛ هوش مصنوعی لبه است، درست و اصولی.
 
 ## خودتان امتحان کنید
-- GitHub: [https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub: [https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - وب‌سایت و برنامه‌ی نمایشی: [https://llamatik.com](https://llamatik.com)
 - llama.cpp: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

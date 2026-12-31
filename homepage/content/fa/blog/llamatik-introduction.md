@@ -88,4 +88,4 @@ GET /v1/models
 
 Llamatik متن‌باز و جامعه‌محور است. چه اپلیکیشن‌های هوش مصنوعی‌محور بسازید و چه فقط در حال کشف امکانات حالت آفلاین باشید، خوشحال می‌شویم نظرتان را بشنویم.
 
-🔗 [مخزن GitHub](https://github.com/ferranpons/Llamatik)
+🔗 [مخزن GitHub](https://github.com/llamatik/Llamatik)

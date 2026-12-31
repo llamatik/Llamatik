@@ -7,9 +7,9 @@ app_button_url: "/download/"
 library_title: "Llamatik Library"
 library_tagline: "The platform behind the app"
 library_button_text: "Explore GitHub"
-library_button_url: "https://github.com/ferranpons/Llamatik"
+library_button_url: "https://github.com/llamatik/Llamatik"
 server_button_text: "Backend server"
-server_button_url: "https://github.com/ferranpons/Llamatik-server"
+server_button_url: "https://github.com/llamatik/Llamatik-server"
 library_body: |
   Build local-first AI into your own applications.
 

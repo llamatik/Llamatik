@@ -14,7 +14,7 @@ project using Kotlin? We’d love to hear from you.
 support: [support@multiplatformkickstarter.com](mailto:support@multiplatformkickstarter.com)
 
 🧑‍💻 Interested in contributing? Check out
-our [GitHub repository](https://github.com/ferranpons/llamatik)
+our [GitHub repository](https://github.com/llamatik/llamatik)
 
 📰 For announcements, follow us on [Twitter](https://twitter.com/LlamatikAI)
 or [Multiplatform Kickstarter Twitter](https://twitter.com/mpkickstarter)

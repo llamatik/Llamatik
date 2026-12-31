@@ -23,9 +23,9 @@ items:
   - q: "Llamatik és gratuït? Quina és la llicència?"
     a: "Les aplicacions són gratuïtes i no requereixen cap compte. El codi font és de codi obert sota la llicència MIT; el nom, el logotip i els recursos visuals de Llamatik són propietaris i estan coberts per una llicència independent. Llamatik Code té un nivell gratuït i un nivell Pro de pagament amb funcions addicionals."
   - q: "Puc fer servir Llamatik a la meva pròpia app?"
-    a: "Sí. Afegeix `com.llamatik:core` (inferència), `com.llamatik:sdk` (xat, models, RAG, agents) o `com.llamatik:sdk-agent` a un projecte de Kotlin Multiplatform; són compatibles amb Android, iOS, escriptori i WASM. Consulta la [documentació](https://docs.llamatik.com) i [GitHub](https://github.com/ferranpons/Llamatik)."
+    a: "Sí. Afegeix `com.llamatik:core` (inferència), `com.llamatik:sdk` (xat, models, RAG, agents) o `com.llamatik:sdk-agent` a un projecte de Kotlin Multiplatform; són compatibles amb Android, iOS, escriptori i WASM. Consulta la [documentació](https://docs.llamatik.com) i [GitHub](https://github.com/llamatik/Llamatik)."
   - q: "Com funciona el quadre de prompt de la pàgina d'inici?"
     a: "Quan prems Intro, tries on vols que respongui Llamatik: a l'aplicació web, en una aplicació descarregada (es copia el teu prompt) o simplement el copies. Per a l'aplicació web, el text es passa a la pàgina en el fragment de l'URL (la part després de `#`), que els navegadors no envien mai a cap servidor. La primera vegada, l'aplicació web encara ha de descarregar un model al navegador."
   - q: "On puc obtenir ajuda o informar d'un error?"
-    a: "Obre un issue a [GitHub](https://github.com/ferranpons/Llamatik/issues) o posa't en contacte amb nosaltres a través de la [pàgina de contacte](/contact/)."
+    a: "Obre un issue a [GitHub](https://github.com/llamatik/Llamatik/issues) o posa't en contacte amb nosaltres a través de la [pàgina de contacte](/contact/)."
 ---

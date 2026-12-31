@@ -46,7 +46,7 @@ Please include as much of the following as possible:
 
 ## Server connections (not encrypted yet)
 
-The Llamatik app can optionally connect to a self-hosted [Llamatik Server](https://github.com/ferranpons/Llamatik-Server). These connections currently use **plain HTTP and are not encrypted**:
+The Llamatik app can optionally connect to a self-hosted [Llamatik Server](https://github.com/llamatik/Llamatik-Server). These connections currently use **plain HTTP and are not encrypted**:
 
 	•	Prompts and responses are not 100% secure; anyone on the same network could potentially read them.
 	•	Users should avoid sending passwords or sensitive personal information, and prefer trusted networks (or a TLS reverse proxy in front of the server).

@@ -98,4 +98,4 @@ Sin Python. Sin Docker. Solo Kotlin + Llamatik.
 Llamatik es de código abierto y está impulsado por la comunidad. Tanto si estás creando apps centradas en la IA
 como si simplemente quieres explorar lo que es posible sin conexión, nos encantará saber de ti.
 
-🔗 [Repositorio de GitHub](https://github.com/ferranpons/Llamatik)
+🔗 [Repositorio de GitHub](https://github.com/llamatik/Llamatik)

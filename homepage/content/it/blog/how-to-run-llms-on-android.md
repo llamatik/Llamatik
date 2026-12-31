@@ -151,7 +151,7 @@ Llamatik è ideale quando ti servono:
 Non sostituisce i grandi modelli nel cloud: è edge AI fatta bene.
 
 ## Provalo tu stesso
-- GitHub: [https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub: [https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - Sito web e app demo: [https://llamatik.com](https://llamatik.com)
 - llama.cpp: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

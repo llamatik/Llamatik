@@ -88,7 +88,7 @@
     if (cached) {
       show(cached);
     } else {
-      fetch('https://api.github.com/repos/ferranpons/Llamatik')
+      fetch('https://api.github.com/repos/llamatik/Llamatik')
         .then(function (r) { return r.ok ? r.json() : null; })
         .then(function (j) { if (j && j.stargazers_count) show(j.stargazers_count); })
         .catch(function () {});

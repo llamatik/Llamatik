@@ -95,4 +95,4 @@ Kein Python nötig. Kein Docker erforderlich. Nur Kotlin + Llamatik.
 Llamatik ist Open Source und community-getrieben. Ob du KI-first-Apps baust oder einfach
 erkunden willst, was offline alles möglich ist – wir freuen uns auf dein Feedback.
 
-🔗 [GitHub-Repository](https://github.com/ferranpons/Llamatik)
+🔗 [GitHub-Repository](https://github.com/llamatik/Llamatik)

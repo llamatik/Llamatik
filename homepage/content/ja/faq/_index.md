@@ -23,9 +23,9 @@ items:
   - q: "Llamatikは無料ですか？ライセンスは？"
     a: "アプリは無料で、アカウントも不要です。ソースコードはMITライセンスのオープンソースです。Llamatikの名称、ロゴ、ビジュアル素材は独自のものであり、別のライセンスが適用されます。Llamatik Codeには無料プランと、追加機能のある有料のProプランがあります。"
   - q: "自分のアプリでLlamatikを使えますか？"
-    a: "はい。Kotlin Multiplatformプロジェクトに、`com.llamatik:core`（推論）、`com.llamatik:sdk`（チャット、モデル、RAG、エージェント）、または `com.llamatik:sdk-agent` を追加してください。Android、iOS、デスクトップ、WASMをターゲットにしています。詳しくは[ドキュメント](https://docs.llamatik.com)と[GitHub](https://github.com/ferranpons/Llamatik)をご覧ください。"
+    a: "はい。Kotlin Multiplatformプロジェクトに、`com.llamatik:core`（推論）、`com.llamatik:sdk`（チャット、モデル、RAG、エージェント）、または `com.llamatik:sdk-agent` を追加してください。Android、iOS、デスクトップ、WASMをターゲットにしています。詳しくは[ドキュメント](https://docs.llamatik.com)と[GitHub](https://github.com/llamatik/Llamatik)をご覧ください。"
   - q: "ホームページのプロンプトボックスはどのように動作しますか？"
     a: "Enterキーを押すと、Llamatikが回答する場所を選べます。Webアプリ、ダウンロード済みのアプリ（プロンプトはコピーされます）、またはコピーのみです。Webアプリの場合、テキストはURLフラグメント（`#` の後ろの部分）でページに渡されます。フラグメントはブラウザからサーバーへ送信されることはありません。初回は、Webアプリがブラウザにモデルをダウンロードする必要があります。"
   - q: "ヘルプやバグ報告はどこにありますか？"
-    a: "[GitHub](https://github.com/ferranpons/Llamatik/issues)でissueを作成するか、[お問い合わせページ](/contact/)からご連絡ください。"
+    a: "[GitHub](https://github.com/llamatik/Llamatik/issues)でissueを作成するか、[お問い合わせページ](/contact/)からご連絡ください。"
 ---

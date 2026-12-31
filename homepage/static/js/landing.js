@@ -5,7 +5,7 @@
   var $$ = function (s, r) { return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
   var reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   var WEB_APP = (window.LT && window.LT.prompt) || '/prompt/';
-  var REPO = 'ferranpons/Llamatik';
+  var REPO = 'llamatik/Llamatik';
 
   /* ---------- toast ---------- */
   var toastEl = $('#toast'), toastT;

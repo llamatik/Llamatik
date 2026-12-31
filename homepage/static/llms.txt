@@ -19,7 +19,7 @@ Prompts, chats, documents and voice are processed locally. Diagnostics (Android 
 - [X / Twitter](https://x.com/llamatikAi): release news
 
 ## Source
-- [Llamatik on GitHub](https://github.com/ferranpons/Llamatik)
-- [Llamatik Server on GitHub](https://github.com/ferranpons/Llamatik-server)
+- [Llamatik on GitHub](https://github.com/llamatik/Llamatik)
+- [Llamatik Server on GitHub](https://github.com/llamatik/Llamatik-server)
 
 The site is available in English, Spanish, Catalan, French, German, Italian, Portuguese, Russian, Chinese, Japanese, Hindi and Persian under /es/, /ca/, /fr/, /de/, /it/, /pt/, /ru/, /zh/, /ja/, /hi/ and /fa/.

@@ -23,9 +23,9 @@ items:
   - q: "Is Llamatik free? What is the license?"
     a: "The apps are free and need no account. The source code is open source under the MIT license; the Llamatik name, logo and visual assets are proprietary and covered by a separate license. Llamatik Code has a free tier and a paid Pro tier with extra features."
   - q: "Can I use Llamatik in my own app?"
-    a: "Yes. Add `com.llamatik:core` (inference), `com.llamatik:sdk` (chat, models, RAG, agents) or `com.llamatik:sdk-agent` to a Kotlin Multiplatform project; they target Android, iOS, desktop and WASM. See the [documentation](https://docs.llamatik.com) and [GitHub](https://github.com/ferranpons/Llamatik)."
+    a: "Yes. Add `com.llamatik:core` (inference), `com.llamatik:sdk` (chat, models, RAG, agents) or `com.llamatik:sdk-agent` to a Kotlin Multiplatform project; they target Android, iOS, desktop and WASM. See the [documentation](https://docs.llamatik.com) and [GitHub](https://github.com/llamatik/Llamatik)."
   - q: "How does the prompt box on the home page work?"
     a: "When you press Enter you choose where Llamatik answers: in the web app, in a downloaded app (your prompt is copied), or just copy it. For the web app, the text is passed to the page in the URL fragment (the part after `#`), which browsers never send to any server. The first time, the web app still needs to download a model into your browser."
   - q: "Where can I get help or report a bug?"
-    a: "Open an issue on [GitHub](https://github.com/ferranpons/Llamatik/issues) or reach out through the [contact page](/contact/)."
+    a: "Open an issue on [GitHub](https://github.com/llamatik/Llamatik/issues) or reach out through the [contact page](/contact/)."
 ---

@@ -97,4 +97,4 @@ No Python needed. No Docker required. Just Kotlin + Llamatik.
 Llamatik is open-source and community-driven. Whether you’re building AI-first apps or simply
 exploring what’s possible offline, we’d love to hear from you.
 
-🔗 [GitHub Repo](https://github.com/ferranpons/Llamatik)
+🔗 [GitHub Repo](https://github.com/llamatik/Llamatik)

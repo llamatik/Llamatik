@@ -151,7 +151,7 @@ Llamatik は、次のようなニーズに最適です。
 大規模なクラウドモデルの代わりではなく、エッジ AI をあるべき形で実現するものです。
 
 ## 実際に試してみよう
-- GitHub: [https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub: [https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - Web サイトとデモアプリ: [https://llamatik.com](https://llamatik.com)
 - llama.cpp: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

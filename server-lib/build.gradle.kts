@@ -55,7 +55,7 @@ publishing {
         pom {
             name.set("Llamatik Server")
             description.set("Llamatik inference HTTP API (Ktor routes) for embedding in apps or running standalone.")
-            url.set("https://github.com/ferranpons/llamatik")
+            url.set("https://github.com/llamatik/llamatik")
             licenses {
                 license {
                     name.set("MIT")
@@ -66,13 +66,13 @@ publishing {
                 developer {
                     id.set("ferranpons")
                     name.set("Ferran Pons")
-                    url.set("https://github.com/ferranpons/llamatik")
+                    url.set("https://github.com/llamatik/llamatik")
                 }
             }
             scm {
-                url.set("https://github.com/ferranpons/llamatik")
-                connection.set("scm:git:git://github.com/ferranpons/llamatik.git")
-                developerConnection.set("scm:git:ssh://github.com/ferranpons/llamatik.git")
+                url.set("https://github.com/llamatik/llamatik")
+                connection.set("scm:git:git://github.com/llamatik/llamatik.git")
+                developerConnection.set("scm:git:ssh://github.com/llamatik/llamatik.git")
             }
         }
     }

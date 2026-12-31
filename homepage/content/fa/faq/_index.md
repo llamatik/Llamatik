@@ -23,9 +23,9 @@ items:
   - q: "آیا Llamatik رایگان است؟ مجوز آن چیست؟"
     a: "برنامه‌ها رایگان هستند و به حساب کاربری نیاز ندارند. کد منبع با مجوز MIT متن‌باز است؛ نام، لوگو و دارایی‌های بصری Llamatik اختصاصی هستند و مجوزی جداگانه دارند. Llamatik Code یک سطح رایگان و یک سطح پولی Pro با قابلیت‌های بیشتر دارد."
   - q: "آیا می‌توانم Llamatik را در برنامه خودم استفاده کنم؟"
-    a: "بله. `com.llamatik:core` (استنتاج)، `com.llamatik:sdk` (چت، مدل‌ها، RAG، عامل‌ها) یا `com.llamatik:sdk-agent` را به یک پروژه Kotlin Multiplatform اضافه کنید؛ این‌ها Android، iOS، دسکتاپ و WASM را هدف می‌گیرند. [مستندات](https://docs.llamatik.com) و [GitHub](https://github.com/ferranpons/Llamatik) را ببینید."
+    a: "بله. `com.llamatik:core` (استنتاج)، `com.llamatik:sdk` (چت، مدل‌ها، RAG، عامل‌ها) یا `com.llamatik:sdk-agent` را به یک پروژه Kotlin Multiplatform اضافه کنید؛ این‌ها Android، iOS، دسکتاپ و WASM را هدف می‌گیرند. [مستندات](https://docs.llamatik.com) و [GitHub](https://github.com/llamatik/Llamatik) را ببینید."
   - q: "کادر پرسش صفحه اصلی چطور کار می‌کند؟"
     a: "وقتی Enter را می‌زنید انتخاب می‌کنید Llamatik کجا پاسخ بدهد: در وب‌اپ، در برنامه‌ای که دانلود کرده‌اید (پرسش شما کپی می‌شود) یا فقط کپی کنید. برای وب‌اپ، متن در بخش fragment نشانی (قسمت بعد از `#`) به صفحه داده می‌شود که مرورگرها هرگز آن را به هیچ سروری نمی‌فرستند. بار اول، وب‌اپ همچنان باید یک مدل را در مرورگر شما دانلود کند."
   - q: "از کجا کمک بگیرم یا باگ گزارش کنم؟"
-    a: "در [GitHub](https://github.com/ferranpons/Llamatik/issues) یک issue باز کنید یا از طریق [صفحه تماس](/contact/) با ما در ارتباط باشید."
+    a: "در [GitHub](https://github.com/llamatik/Llamatik/issues) یک issue باز کنید یا از طریق [صفحه تماس](/contact/) با ما در ارتباط باشید."
 ---

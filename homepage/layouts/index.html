@@ -154,7 +154,7 @@
       </article>
 
       <article class="card c-vision reveal">
-        <div class="tag">{{ i18n "f_vision_tag" }} <em>{{ i18n "f_new" }}</em></div>
+        <div class="tag">{{ i18n "f_vision_tag" }}</div>
         <h3>{{ i18n "f_vision_t" }}</h3>
         <p>{{ i18n "f_vision_d" }}</p>
         <div class="mock scanmock" aria-hidden="true"><div class="scan"></div><div class="bbox b1">{{ i18n "f_vision_box1" }}</div><div class="bbox b2">{{ i18n "f_vision_box2" }}</div></div>
@@ -182,7 +182,7 @@
       </article>
 
       <article class="card c-agent reveal">
-        <div class="tag">{{ i18n "f_agent_tag" }} <em>2.0</em></div>
+        <div class="tag">{{ i18n "f_agent_tag" }} <em>2.1</em></div>
         <h3>{{ i18n "f_agent_t" }}</h3>
         <p>{{ i18n "f_agent_d" }}</p>
       </article>
@@ -248,7 +248,7 @@
   </div>
 </section>
 
-<!-- WHATS NEW 2.0 -->
+<!-- WHATS NEW 2.1 -->
 <section class="sec" id="whatsnew">
   <div class="wrap">
     <div class="sec-head reveal">
@@ -257,12 +257,12 @@
       <p class="lead">{{ i18n "wn_lead" }}</p>
     </div>
     <div class="timeline">
-      <div class="tl reveal"><b>{{ i18n "wn_sdk_t" }}</b><p>{{ partial "t.html" "wn_sdk_d" }}</p></div>
+      <div class="tl reveal"><b>{{ i18n "wn_lora_t" }}</b><p>{{ partial "t.html" "wn_lora_d" }}</p></div>
       <div class="tl reveal"><b>{{ i18n "wn_agents_t" }}</b><p>{{ partial "t.html" "wn_agents_d" }}</p></div>
       <div class="tl reveal"><b>{{ i18n "wn_video_t" }}</b><p>{{ partial "t.html" "wn_video_d" }}</p></div>
-      <div class="tl reveal"><b>{{ i18n "wn_vision_t" }}</b><p>{{ partial "t.html" "wn_vision_d" }}</p></div>
+      <div class="tl reveal"><b>{{ i18n "wn_hf_t" }}</b><p>{{ partial "t.html" "wn_hf_d" }}</p></div>
       <div class="tl reveal"><b>{{ i18n "wn_network_t" }}</b><p>{{ partial "t.html" "wn_network_d" }}</p></div>
-      <div class="tl reveal"><b>{{ i18n "wn_llama_t" }}</b><p>{{ partial "t.html" "wn_llama_d" }}</p></div>
+      <div class="tl reveal"><b>{{ i18n "wn_cache_t" }}</b><p>{{ partial "t.html" "wn_cache_d" }}</p></div>
     </div>
   </div>
 </section>
@@ -284,7 +284,8 @@
       <p class="hint">{{ i18n "dev_hint" }}</p>
       <div class="btn-row">
         <a class="btn btn-solid" href="https://docs.llamatik.com" rel="noopener">{{ i18n "dev_docs" }}</a>
-        <a class="btn btn-ghost" href="https://github.com/ferranpons/Llamatik" target="_blank" rel="noopener">{{ i18n "dev_github" }}</a>
+        <a class="btn btn-ghost" href="https://github.com/llamatik/Llamatik" target="_blank" rel="noopener">{{ i18n "dev_github" }}</a>
+        <a class="btn btn-ghost" href="https://github.com/llamatik/Llamatik-Coding-Agent" target="_blank" rel="noopener">Coding Agent</a>
       </div>
     </div>
 
@@ -360,7 +361,7 @@ agent.<span class="f">stream</span>(<span class="s">"What is 17% of 2,340?"</spa
         <li>{{ partial "t.html" "srv_t3" }}</li>
       </ul>
       <div class="btn-row">
-        <a class="btn btn-solid" href="https://github.com/ferranpons/Llamatik-server" target="_blank" rel="noopener">{{ i18n "srv_get" }}</a>
+        <a class="btn btn-solid" href="https://github.com/llamatik/Llamatik-server" target="_blank" rel="noopener">{{ i18n "srv_get" }}</a>
         <a class="btn btn-ghost" href="https://docs.llamatik.com" rel="noopener">{{ i18n "srv_docs" }}</a>
       </div>
     </div>
@@ -452,6 +453,35 @@ agent.<span class="f">stream</span>(<span class="s">"What is 17% of 2,340?"</spa
       </table>
     </div>
     <p class="cmp-note reveal">{{ i18n "cmp_note" }}</p>
+
+    <div class="sec-head cmp2-head reveal">
+      <h3>{{ partial "t.html" "cmp2_title" }}</h3>
+      <p class="lead">{{ i18n "cmp2_lead" }}</p>
+    </div>
+    {{/* One row per line: the label key, then one mark per column (Llamatik first): y yes, p partly, n no, u not documented. */}}
+    {{ $rows := slice
+      (slice "cmp_r1" "yyyyyyy")
+      (slice "cmp_r3" "ynnpnnn")
+      (slice "cmp_r4" "ynnnnnn")
+      (slice "cmp_r12" "yyypuyu")
+      (slice "cmp_r13" "yupyuyu")
+      (slice "cmp_r14" "yypuuuu")
+      (slice "cmp_r7" "ynnnnnn")
+      (slice "cmp_r15" "nyyyypp")
+      (slice "cmp_r16" "yyppypn")
+      (slice "cmp_r11" "yputpnn")
+      (slice "cmp_r6" "yyyyyyy") }}
+    <div class="cmp-wrap reveal">
+      <table class="cmp">
+        <thead><tr><th scope="col">{{ i18n "cmp_feature" }}</th><th scope="col" class="me">Llamatik</th><th scope="col"><a href="https://github.com/Niko1221/Strata" target="_blank" rel="noopener">Strata</a></th><th scope="col"><a href="https://github.com/simplexai-labs/PolyStrata" target="_blank" rel="noopener">PolyStrata</a></th><th scope="col"><a href="https://github.com/ashhart/TensorFold" target="_blank" rel="noopener">TensorFold</a></th><th scope="col"><a href="https://github.com/magnitudedev/magnitude" target="_blank" rel="noopener">Magnitude</a></th><th scope="col"><a href="https://github.com/jundot/omlx" target="_blank" rel="noopener">oMLX</a></th><th scope="col"><a href="https://github.com/itstxl/arcangel" target="_blank" rel="noopener">ArcAngel</a></th></tr></thead>
+        <tbody>
+        {{ range $rows }}{{ $key := index . 0 }}
+        <tr><th scope="row">{{ i18n $key }}</th>{{ range $i, $m := split (index . 1) "" }}<td class="{{ $m }}"{{ if eq $i 0 }} data-me{{ end }}>{{ partial "cmp-mark.html" $m }}</td>{{ end }}</tr>
+        {{ end }}
+        </tbody>
+      </table>
+    </div>
+    <p class="cmp-note reveal">{{ i18n "cmp2_note" }}</p>
   </div>
 </section>
 
@@ -481,7 +511,7 @@ agent.<span class="f">stream</span>(<span class="s">"What is 17% of 2,340?"</spa
       <div class="btn-row center">
         <a class="btn btn-lg btn-solid" href="#top" id="ctaTop">{{ i18n "cta_try" }}</a>
         <a class="btn btn-lg btn-ghost" href="#download">{{ i18n "cta_download" }}</a>
-        <a class="btn btn-lg btn-ghost" href="https://github.com/ferranpons/Llamatik" target="_blank" rel="noopener">{{ i18n "cta_star" }}</a>
+        <a class="btn btn-lg btn-ghost" href="https://github.com/llamatik/Llamatik" target="_blank" rel="noopener">{{ i18n "cta_star" }}</a>
       </div>
     </div>
   </div>

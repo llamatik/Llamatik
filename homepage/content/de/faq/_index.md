@@ -23,9 +23,9 @@ items:
   - q: "Ist Llamatik kostenlos? Welche Lizenz gilt?"
     a: "Die Apps sind kostenlos und brauchen kein Konto. Der Quellcode ist Open Source unter der MIT-Lizenz; der Name Llamatik, das Logo und die visuellen Assets sind proprietär und durch eine separate Lizenz geschützt. Llamatik Code hat eine kostenlose Stufe und eine kostenpflichtige Pro-Stufe mit zusätzlichen Funktionen."
   - q: "Kann ich Llamatik in meiner eigenen App verwenden?"
-    a: "Ja. Füge `com.llamatik:core` (Inferenz), `com.llamatik:sdk` (Chat, Modelle, RAG, Agenten) oder `com.llamatik:sdk-agent` zu einem Kotlin-Multiplatform-Projekt hinzu; sie unterstützen Android, iOS, Desktop und WASM. Siehe die [Dokumentation](https://docs.llamatik.com) und [GitHub](https://github.com/ferranpons/Llamatik)."
+    a: "Ja. Füge `com.llamatik:core` (Inferenz), `com.llamatik:sdk` (Chat, Modelle, RAG, Agenten) oder `com.llamatik:sdk-agent` zu einem Kotlin-Multiplatform-Projekt hinzu; sie unterstützen Android, iOS, Desktop und WASM. Siehe die [Dokumentation](https://docs.llamatik.com) und [GitHub](https://github.com/llamatik/Llamatik)."
   - q: "Wie funktioniert das Prompt-Feld auf der Startseite?"
     a: "Wenn du Enter drückst, wählst du, wo Llamatik antwortet: in der Web-App, in einer heruntergeladenen App (dein Prompt wird kopiert) oder du kopierst ihn einfach. Für die Web-App wird der Text im URL-Fragment (dem Teil nach `#`) an die Seite übergeben, das Browser nie an einen Server senden. Beim ersten Mal muss die Web-App trotzdem ein Modell in deinen Browser herunterladen."
   - q: "Wo bekomme ich Hilfe oder kann einen Fehler melden?"
-    a: "Eröffne ein Issue auf [GitHub](https://github.com/ferranpons/Llamatik/issues) oder melde dich über die [Kontaktseite](/contact/)."
+    a: "Eröffne ein Issue auf [GitHub](https://github.com/llamatik/Llamatik/issues) oder melde dich über die [Kontaktseite](/contact/)."
 ---

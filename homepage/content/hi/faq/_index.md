@@ -23,9 +23,9 @@ items:
   - q: "क्या Llamatik मुफ़्त है? लाइसेंस क्या है?"
     a: "ऐप मुफ़्त हैं और इनके लिए अकाउंट नहीं चाहिए। सोर्स कोड MIT लाइसेंस के तहत ओपन सोर्स है; Llamatik का नाम, लोगो और विज़ुअल एसेट प्रोप्राइटरी हैं और एक अलग लाइसेंस के अंतर्गत आते हैं। Llamatik Code में एक मुफ़्त टियर है और अतिरिक्त फ़ीचर वाला सशुल्क Pro टियर भी।"
   - q: "क्या मैं Llamatik को अपने ऐप में इस्तेमाल कर सकता हूँ?"
-    a: "हाँ। किसी Kotlin Multiplatform प्रोजेक्ट में `com.llamatik:core` (इन्फ़रेंस), `com.llamatik:sdk` (चैट, मॉडल, RAG, एजेंट्स) या `com.llamatik:sdk-agent` जोड़ें; ये Android, iOS, डेस्कटॉप और WASM को टार्गेट करते हैं। देखें [डॉक्यूमेंटेशन](https://docs.llamatik.com) और [GitHub](https://github.com/ferranpons/Llamatik)।"
+    a: "हाँ। किसी Kotlin Multiplatform प्रोजेक्ट में `com.llamatik:core` (इन्फ़रेंस), `com.llamatik:sdk` (चैट, मॉडल, RAG, एजेंट्स) या `com.llamatik:sdk-agent` जोड़ें; ये Android, iOS, डेस्कटॉप और WASM को टार्गेट करते हैं। देखें [डॉक्यूमेंटेशन](https://docs.llamatik.com) और [GitHub](https://github.com/llamatik/Llamatik)।"
   - q: "होम पेज का प्रॉम्प्ट बॉक्स कैसे काम करता है?"
     a: "Enter दबाने पर आप चुनते हैं कि Llamatik कहाँ जवाब दे: वेब ऐप में, डाउनलोड किए ऐप में (आपका प्रॉम्प्ट कॉपी हो जाता है), या सिर्फ़ कॉपी करें। वेब ऐप के लिए टेक्स्ट URL फ़्रैगमेंट (`#` के बाद वाला हिस्सा) में पेज को भेजा जाता है, जिसे ब्राउज़र किसी सर्वर को कभी नहीं भेजते। पहली बार वेब ऐप को आपके ब्राउज़र में एक मॉडल डाउनलोड करना ही पड़ेगा।"
   - q: "मदद कहाँ मिलेगी या बग कहाँ बताऊँ?"
-    a: "[GitHub](https://github.com/ferranpons/Llamatik/issues) पर इश्यू खोलें या [संपर्क पेज](/contact/) के ज़रिए हमसे संपर्क करें।"
+    a: "[GitHub](https://github.com/llamatik/Llamatik/issues) पर इश्यू खोलें या [संपर्क पेज](/contact/) के ज़रिए हमसे संपर्क करें।"
 ---

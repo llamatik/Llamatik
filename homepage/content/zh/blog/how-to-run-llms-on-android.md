@@ -151,7 +151,7 @@ val embedding = LlamaBridge.embed("On-device AI with Kotlin")
 它不能替代大型云端模型，而是把边缘 AI 做到位。
 
 ## 动手试试
-- GitHub：[https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub：[https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - 网站与演示应用：[https://llamatik.com](https://llamatik.com)
 - llama.cpp：[https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 
