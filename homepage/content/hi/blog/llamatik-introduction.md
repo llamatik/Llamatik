@@ -96,4 +96,4 @@ Python की ज़रूरत नहीं। Docker की ज़रूर�
 Llamatik ओपन-सोर्स और कम्युनिटी-संचालित है। चाहे आप AI-फ़र्स्ट ऐप्स बना रहे हों या बस यह देख रहे हों
 कि ऑफ़लाइन क्या-क्या संभव है, हमें आपसे सुनकर खुशी होगी।
 
-🔗 [GitHub रिपॉज़िटरी](https://github.com/ferranpons/Llamatik)
+🔗 [GitHub रिपॉज़िटरी](https://github.com/llamatik/Llamatik)

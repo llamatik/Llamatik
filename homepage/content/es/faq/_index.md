@@ -23,9 +23,9 @@ items:
   - q: "¿Llamatik es gratis? ¿Qué licencia tiene?"
     a: "Las apps son gratuitas y no requieren cuenta. El código fuente es de código abierto bajo la licencia MIT; el nombre, el logotipo y los recursos visuales de Llamatik son propietarios y están cubiertos por una licencia aparte. Llamatik Code tiene un nivel gratuito y un nivel Pro de pago con funciones adicionales."
   - q: "¿Puedo usar Llamatik en mi propia app?"
-    a: "Sí. Añade `com.llamatik:core` (inferencia), `com.llamatik:sdk` (chat, modelos, RAG, agentes) o `com.llamatik:sdk-agent` a un proyecto de Kotlin Multiplatform; son compatibles con Android, iOS, escritorio y WASM. Consulta la [documentación](https://docs.llamatik.com) y [GitHub](https://github.com/ferranpons/Llamatik)."
+    a: "Sí. Añade `com.llamatik:core` (inferencia), `com.llamatik:sdk` (chat, modelos, RAG, agentes) o `com.llamatik:sdk-agent` a un proyecto de Kotlin Multiplatform; son compatibles con Android, iOS, escritorio y WASM. Consulta la [documentación](https://docs.llamatik.com) y [GitHub](https://github.com/llamatik/Llamatik)."
   - q: "¿Cómo funciona el cuadro de prompt de la página de inicio?"
     a: "Al pulsar Intro eliges dónde responde Llamatik: en la app web, en una app descargada (se copia tu prompt) o simplemente copiarlo. En el caso de la app web, el texto se pasa a la página en el fragmento de la URL (la parte posterior a `#`), que los navegadores nunca envían a ningún servidor. La primera vez, la app web aún necesita descargar un modelo en tu navegador."
   - q: "¿Dónde puedo obtener ayuda o informar de un error?"
-    a: "Abre una incidencia en [GitHub](https://github.com/ferranpons/Llamatik/issues) o escríbenos desde la [página de contacto](/contact/)."
+    a: "Abre una incidencia en [GitHub](https://github.com/llamatik/Llamatik/issues) o escríbenos desde la [página de contacto](/contact/)."
 ---

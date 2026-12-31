@@ -151,7 +151,7 @@ Llamatik तब आदर्श है जब आपको चाहिए:
 यह बड़े क्लाउड मॉडल का विकल्प नहीं है — यह एज AI को सही ढंग से करने का तरीका है।
 
 ## खुद आज़माएँ
-- GitHub: [https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub: [https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - वेबसाइट और डेमो ऐप: [https://llamatik.com](https://llamatik.com)
 - llama.cpp: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

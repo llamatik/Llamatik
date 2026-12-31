@@ -7,7 +7,7 @@ app_button_url: "/download/"
 library_title: "Llamatik Library"
 library_tagline: "The platform behind the app"
 library_button_text: "Explore GitHub"
-library_button_url: "https://github.com/ferranpons/Llamatik"
+library_button_url: "https://github.com/llamatik/Llamatik"
 library_body: |
   A Kotlin Multiplatform library for integrating AI across Android, iOS, desktop, and server.
 

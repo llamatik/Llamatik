@@ -151,7 +151,7 @@ Llamatik és ideal quan necessites:
 No substitueix els grans models al núvol: és IA a la vora (edge) ben feta.
 
 ## Prova-ho tu mateix
-- GitHub: [https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub: [https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - Web i app de demostració: [https://llamatik.com](https://llamatik.com)
 - llama.cpp: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

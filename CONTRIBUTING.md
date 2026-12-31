@@ -27,7 +27,7 @@ For non-trivial changes, open an issue first to discuss the approach. This avoid
 
 ```bash
 # Clone with submodules (llama.cpp, whisper.cpp, stable-diffusion.cpp)
-git clone --recurse-submodules https://github.com/ferranpons/llamatik.git
+git clone --recurse-submodules https://github.com/llamatik/llamatik.git
 
 # Open in Android Studio and sync Gradle
 ```

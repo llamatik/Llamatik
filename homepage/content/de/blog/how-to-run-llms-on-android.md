@@ -151,7 +151,7 @@ Llamatik ist ideal, wenn du Folgendes brauchst:
 Es ist kein Ersatz für große Cloud-Modelle – es ist Edge-KI, richtig gemacht.
 
 ## Probier es selbst aus
-- GitHub: [https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub: [https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - Website & Demo-App: [https://llamatik.com](https://llamatik.com)
 - llama.cpp: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

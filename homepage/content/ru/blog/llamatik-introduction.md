@@ -97,4 +97,4 @@ GET /v1/models
 Llamatik — проект с открытым исходным кодом, который развивает сообщество. Строите ли вы ИИ-приложения
 или просто изучаете, что возможно офлайн, — мы будем рады услышать ваше мнение.
 
-🔗 [GitHub Repo](https://github.com/ferranpons/Llamatik)
+🔗 [GitHub Repo](https://github.com/llamatik/Llamatik)

@@ -35,34 +35,34 @@ desktop_section:
     - title: "macOS"
       subtitle: "Apple Silicon & Intel"
       button_text: "Download for macOS"
-      button_url: "https://github.com/ferranpons/Llamatik/releases/download/v0.18.0/Llamatik-1.8.0.dmg"
+      button_url: "https://github.com/llamatik/Llamatik/releases/download/v0.18.0/Llamatik-1.8.0.dmg"
       button_style: "primary"
       external: true
       secondary_link:
         text: "SHA-256 checksum"
-        url: "https://github.com/ferranpons/Llamatik/releases/download/v0.18.0/SHA256SUMS-macOS.txt"
+        url: "https://github.com/llamatik/Llamatik/releases/download/v0.18.0/SHA256SUMS-macOS.txt"
         external: true
 
     - title: "Windows"
       subtitle: "Windows 10+"
       button_text: "Download for Windows"
-      button_url: "https://github.com/ferranpons/Llamatik/releases/download/v0.18.0/Llamatik-1.8.0.msi"
+      button_url: "https://github.com/llamatik/Llamatik/releases/download/v0.18.0/Llamatik-1.8.0.msi"
       button_style: "primary"
       external: true
       secondary_link:
         text: "SHA-256 checksum"
-        url: "https://github.com/ferranpons/Llamatik/releases/download/v0.18.0/SHA256SUMS-Windows.txt"
+        url: "https://github.com/llamatik/Llamatik/releases/download/v0.18.0/SHA256SUMS-Windows.txt"
         external: true
 
     - title: "Linux"
       subtitle: "Debian / Ubuntu (.deb)"
       button_text: "Download .deb package"
-      button_url: "https://github.com/ferranpons/Llamatik/releases/download/v0.18.0/llamatik_1.8.0_amd64.deb"
+      button_url: "https://github.com/llamatik/Llamatik/releases/download/v0.18.0/llamatik_1.8.0_amd64.deb"
       button_style: "primary"
       external: true
       secondary_link:
         text: "SHA-256 checksum"
-        url: "https://github.com/ferranpons/Llamatik/releases/download/v0.18.0/SHA256SUMS-Linux.txt"
+        url: "https://github.com/llamatik/Llamatik/releases/download/v0.18.0/SHA256SUMS-Linux.txt"
         external: true
       note: |
         Tested on Ubuntu 22.04+  

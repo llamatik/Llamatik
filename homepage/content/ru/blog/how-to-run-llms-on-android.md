@@ -151,7 +151,7 @@ Llamatik идеален, когда вам нужны:
 Это не замена большим облачным моделям, а правильно сделанный edge AI.
 
 ## Попробуйте сами
-- GitHub: [https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub: [https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - Сайт и демо-приложение: [https://llamatik.com](https://llamatik.com)
 - llama.cpp: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

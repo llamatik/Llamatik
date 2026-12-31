@@ -151,7 +151,7 @@ O Llamatik é ideal quando você precisa de:
 Ele não substitui os grandes modelos na nuvem: é IA na borda feita do jeito certo.
 
 ## Experimente você mesmo
-- GitHub: [https://github.com/ferranpons/llamatik](https://github.com/ferranpons/llamatik)
+- GitHub: [https://github.com/llamatik/llamatik](https://github.com/llamatik/llamatik)
 - Site e app de demonstração: [https://llamatik.com](https://llamatik.com)
 - llama.cpp: [https://github.com/ggml-org/llama.cpp](https://github.com/ggml-org/llama.cpp)
 

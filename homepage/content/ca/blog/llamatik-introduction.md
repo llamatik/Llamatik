@@ -100,4 +100,4 @@ només JNI).
 Llamatik és de codi obert i està impulsat per la comunitat. Tant si estàs creant apps pensades per a
 la IA com si simplement vols explorar què és possible sense connexió, ens encantarà saber de tu.
 
-🔗 [Repositori de GitHub](https://github.com/ferranpons/Llamatik)
+🔗 [Repositori de GitHub](https://github.com/llamatik/Llamatik)

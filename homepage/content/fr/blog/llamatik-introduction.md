@@ -101,4 +101,4 @@ Llamatik est open source et porté par la communauté. Que vous construisiez des
 sur l'IA ou que vous exploriez simplement ce qui est possible hors ligne, nous serions ravis d'avoir
 de vos nouvelles.
 
-🔗 [Dépôt GitHub](https://github.com/ferranpons/Llamatik)
+🔗 [Dépôt GitHub](https://github.com/llamatik/Llamatik)

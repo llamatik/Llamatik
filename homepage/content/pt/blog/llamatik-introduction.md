@@ -100,4 +100,4 @@ dispositivos móveis.
 O Llamatik é de código aberto e movido pela comunidade. Seja você alguém construindo apps com IA em
 primeiro lugar ou apenas explorando o que é possível offline, adoraríamos ouvir você.
 
-🔗 [Repositório no GitHub](https://github.com/ferranpons/Llamatik)
+🔗 [Repositório no GitHub](https://github.com/llamatik/Llamatik)

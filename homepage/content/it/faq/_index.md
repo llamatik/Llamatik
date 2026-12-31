@@ -23,9 +23,9 @@ items:
   - q: "Llamatik è gratuito? Qual è la licenza?"
     a: "Le app sono gratuite e non richiedono un account. Il codice sorgente è open source con licenza MIT; il nome, il logo e le risorse grafiche di Llamatik sono proprietari e coperti da una licenza separata. Llamatik Code ha un livello gratuito e un livello Pro a pagamento con funzionalità extra."
   - q: "Posso usare Llamatik nella mia app?"
-    a: "Sì. Aggiungi `com.llamatik:core` (inferenza), `com.llamatik:sdk` (chat, modelli, RAG, agenti) o `com.llamatik:sdk-agent` a un progetto Kotlin Multiplatform; supportano Android, iOS, desktop e WASM. Consulta la [documentazione](https://docs.llamatik.com) e [GitHub](https://github.com/ferranpons/Llamatik)."
+    a: "Sì. Aggiungi `com.llamatik:core` (inferenza), `com.llamatik:sdk` (chat, modelli, RAG, agenti) o `com.llamatik:sdk-agent` a un progetto Kotlin Multiplatform; supportano Android, iOS, desktop e WASM. Consulta la [documentazione](https://docs.llamatik.com) e [GitHub](https://github.com/llamatik/Llamatik)."
   - q: "Come funziona la casella del prompt nella home page?"
     a: "Quando premi Invio scegli dove deve rispondere Llamatik: nella web app, in un'app scaricata (il tuo prompt viene copiato) oppure semplicemente copiarlo. Per la web app, il testo viene passato alla pagina nel frammento dell'URL (la parte dopo `#`), che i browser non inviano mai a nessun server. La prima volta, la web app deve comunque scaricare un modello nel tuo browser."
   - q: "Dove trovo aiuto o segnalo un bug?"
-    a: "Apri una issue su [GitHub](https://github.com/ferranpons/Llamatik/issues) oppure scrivici dalla [pagina dei contatti](/contact/)."
+    a: "Apri una issue su [GitHub](https://github.com/llamatik/Llamatik/issues) oppure scrivici dalla [pagina dei contatti](/contact/)."
 ---

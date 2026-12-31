@@ -97,4 +97,4 @@ Python は不要です。Docker も不要です。必要なのは Kotlin と Lla
 Llamatik はオープンソースで、コミュニティ主導のプロジェクトです。AI ファーストのアプリを開発している方も、
 オフラインで何ができるのかを試してみたい方も、ぜひご意見をお聞かせください。
 
-🔗 [GitHub リポジトリ](https://github.com/ferranpons/Llamatik)
+🔗 [GitHub リポジトリ](https://github.com/llamatik/Llamatik)

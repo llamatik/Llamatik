@@ -95,4 +95,4 @@ GET /v1/models
 Llamatik 是开源项目，由社区驱动。无论你是在构建 AI 优先的应用，还是只想
 探索离线能做些什么，我们都期待听到你的声音。
 
-🔗 [GitHub 仓库](https://github.com/ferranpons/Llamatik)
+🔗 [GitHub 仓库](https://github.com/llamatik/Llamatik)
