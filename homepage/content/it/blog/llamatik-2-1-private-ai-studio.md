@@ -2,6 +2,8 @@
 title: "Llamatik 2.1: uno studio di IA privato sul tuo dispositivo"
 date: 2026-12-31T00:00:00-05:00
 description: "Llamatik 2.1 aggiunge la generazione di video, agenti che possono cercare sul web se lo consenti, adattatori LoRA, link di Hugging Face, chat più veloci e la possibilità di condividere il tuo dispositivo come server. In più, il nuovo Llamatik Coding Agent."
+image: "images/blog/llamatik_2_1_blogpost_header.png"
+image_alt: "Il logo del lama di Llamatik su un'icona di app, con il testo «Llamatik 2.1» e icone fluttuanti per video, scintille, livelli, ricerca e un agente"
 author: "Llamatik Team"
 categories: ["Announcements"]
 tags: ["Llamatik", "Release", "On-Device AI", "llama.cpp", "Agents", "LoRA", "Video", "Hugging Face", "Coding Agent"]

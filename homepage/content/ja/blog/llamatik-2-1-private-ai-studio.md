@@ -2,6 +2,8 @@
 title: "Llamatik 2.1：デバイス上のプライベートAIスタジオ"
 date: 2026-12-31T00:00:00-05:00
 description: "Llamatik 2.1では、動画生成、許可したときだけWeb検索するエージェント、LoRAアダプター、Hugging Faceリンク、より速いチャット、デバイスをサーバーとして共有する機能が加わります。新しいLlamatik Coding Agentも登場します。"
+image: "images/blog/llamatik_2_1_blogpost_header.png"
+image_alt: "アプリアイコン上のLlamatikのラマのロゴと、「Llamatik 2.1」の文字、動画・きらめき・レイヤー・検索・エージェントの浮遊アイコン"
 author: "Llamatik Team"
 categories: ["Announcements"]
 tags: ["Llamatik", "Release", "On-Device AI", "llama.cpp", "Agents", "LoRA", "Video", "Hugging Face", "Coding Agent"]

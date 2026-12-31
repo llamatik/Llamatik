@@ -2,6 +2,8 @@
 title: "Llamatik 2.1: ein privates KI-Studio auf deinem Gerät"
 date: 2026-12-31T00:00:00-05:00
 description: "Llamatik 2.1 bringt Videogenerierung, Agenten, die auf Wunsch im Web suchen, LoRA-Adapter, Hugging-Face-Links, schnellere Chats und die Möglichkeit, dein Gerät als Server freizugeben. Dazu der neue Llamatik Coding Agent."
+image: "images/blog/llamatik_2_1_blogpost_header.png"
+image_alt: "Das Llamatik-Lama-Logo als App-Symbol mit dem Text „Llamatik 2.1“ und schwebenden Symbolen für Video, Funken, Ebenen, Suche und einen Agenten"
 author: "Llamatik Team"
 categories: ["Announcements"]
 tags: ["Llamatik", "Release", "On-Device AI", "llama.cpp", "Agents", "LoRA", "Video", "Hugging Face", "Coding Agent"]

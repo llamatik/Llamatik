@@ -453,6 +453,35 @@ agent.<span class="f">stream</span>(<span class="s">"What is 17% of 2,340?"</spa
       </table>
     </div>
     <p class="cmp-note reveal">{{ i18n "cmp_note" }}</p>
+
+    <div class="sec-head cmp2-head reveal">
+      <h3>{{ partial "t.html" "cmp2_title" }}</h3>
+      <p class="lead">{{ i18n "cmp2_lead" }}</p>
+    </div>
+    {{/* One row per line: the label key, then one mark per column (Llamatik first): y yes, p partly, n no, u not documented. */}}
+    {{ $rows := slice
+      (slice "cmp_r1" "yyyyyyy")
+      (slice "cmp_r3" "ynnpnnn")
+      (slice "cmp_r4" "ynnnnnn")
+      (slice "cmp_r12" "yyypuyu")
+      (slice "cmp_r13" "yupyuyu")
+      (slice "cmp_r14" "yypuuuu")
+      (slice "cmp_r7" "ynnnnnn")
+      (slice "cmp_r15" "nyyyypp")
+      (slice "cmp_r16" "yyppypn")
+      (slice "cmp_r11" "yputpnn")
+      (slice "cmp_r6" "yyyyyyy") }}
+    <div class="cmp-wrap reveal">
+      <table class="cmp">
+        <thead><tr><th scope="col">{{ i18n "cmp_feature" }}</th><th scope="col" class="me">Llamatik</th><th scope="col"><a href="https://github.com/Niko1221/Strata" target="_blank" rel="noopener">Strata</a></th><th scope="col"><a href="https://github.com/simplexai-labs/PolyStrata" target="_blank" rel="noopener">PolyStrata</a></th><th scope="col"><a href="https://github.com/ashhart/TensorFold" target="_blank" rel="noopener">TensorFold</a></th><th scope="col"><a href="https://github.com/magnitudedev/magnitude" target="_blank" rel="noopener">Magnitude</a></th><th scope="col"><a href="https://github.com/jundot/omlx" target="_blank" rel="noopener">oMLX</a></th><th scope="col"><a href="https://github.com/itstxl/arcangel" target="_blank" rel="noopener">ArcAngel</a></th></tr></thead>
+        <tbody>
+        {{ range $rows }}{{ $key := index . 0 }}
+        <tr><th scope="row">{{ i18n $key }}</th>{{ range $i, $m := split (index . 1) "" }}<td class="{{ $m }}"{{ if eq $i 0 }} data-me{{ end }}>{{ partial "cmp-mark.html" $m }}</td>{{ end }}</tr>
+        {{ end }}
+        </tbody>
+      </table>
+    </div>
+    <p class="cmp-note reveal">{{ i18n "cmp2_note" }}</p>
   </div>
 </section>
 

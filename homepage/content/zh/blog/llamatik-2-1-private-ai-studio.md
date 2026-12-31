@@ -2,6 +2,8 @@
 title: "Llamatik 2.1：你设备上的私密 AI 工作室"
 date: 2026-12-31T00:00:00-05:00
 description: "Llamatik 2.1 新增视频生成、经你允许才会搜索网页的智能体、LoRA 适配器、Hugging Face 链接、更快的聊天，以及把你的设备共享为服务器的能力。还有全新的 Llamatik Coding Agent。"
+image: "images/blog/llamatik_2_1_blogpost_header.png"
+image_alt: "应用图标上的 Llamatik 羊驼标志，配有文字“Llamatik 2.1”，周围悬浮着视频、星光、图层、搜索和智能体图标"
 author: "Llamatik Team"
 categories: ["Announcements"]
 tags: ["Llamatik", "Release", "On-Device AI", "llama.cpp", "Agents", "LoRA", "Video", "Hugging Face", "Coding Agent"]
