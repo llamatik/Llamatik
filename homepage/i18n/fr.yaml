@@ -181,10 +181,8 @@ code_lead: "Un assistant de code axé sur la confidentialité pour IntelliJ IDEA
 code_t1: "<b>Mode Ask</b> — chat illimité qui connaît vos fichiers et votre sélection"
 code_t2: "<b>Mode Agent</b> — propose des diffs et attend votre approbation"
 code_t3: "<b>Serveurs MCP</b> et recherche intégrée dans la doc web, sans clé d'API"
-code_t4: "<b>Agent terminal et éditeur</b> — le même agent dans votre shell, Zed ou Neovim"
 code_get: "Obtenir le plugin"
 code_read: "Lire l'annonce"
-code_agent: "Coding Agent sur GitHub"
 code_alt: "Llamatik Code dans un IDE basé sur IntelliJ"
 
 # ---------- why local-first ----------

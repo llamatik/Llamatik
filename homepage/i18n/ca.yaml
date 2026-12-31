@@ -181,10 +181,8 @@ code_lead: "Un assistent de programació amb la privacitat per davant per a Inte
 code_t1: "<b>Mode Pregunta</b> — xat il·limitat que coneix els teus fitxers i la selecció"
 code_t2: "<b>Mode Agent</b> — proposa canvis i espera la teva aprovació"
 code_t3: "<b>Servidors MCP</b> i cerca integrada a la documentació web, sense clau d'API"
-code_t4: "<b>Agent per al terminal i l'editor</b> — el mateix agent al teu shell, a Zed o a Neovim"
 code_get: "Aconsegueix el connector"
 code_read: "Llegeix l'anunci"
-code_agent: "Coding Agent a GitHub"
 code_alt: "Llamatik Code dins d'un IDE basat en IntelliJ"
 
 # ---------- why local-first ----------

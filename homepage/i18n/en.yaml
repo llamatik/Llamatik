@@ -183,10 +183,8 @@ code_lead: "A privacy-first coding assistant for IntelliJ IDEA, Android Studio a
 code_t1: "<b>Ask mode</b> — unlimited chat aware of your files and selection"
 code_t2: "<b>Agent mode</b> — proposes diffs and waits for your approval"
 code_t3: "<b>MCP servers</b> and built-in web docs search, no API key"
-code_t4: "<b>Terminal and editor agent</b> — the same agent in your shell, Zed or Neovim"
 code_get: "Get the plugin"
 code_read: "Read the announcement"
-code_agent: "Coding Agent on GitHub"
 code_alt: "Llamatik Code inside an IntelliJ-based IDE"
 
 # ---------- why local-first ----------

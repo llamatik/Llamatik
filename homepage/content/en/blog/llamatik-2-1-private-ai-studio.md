@@ -65,7 +65,9 @@ It also builds on **llama.cpp 1.1.1** and **whisper.cpp 1.9.6**, both with seman
 
 ## The Llamatik Coding Agent
 
-Llamatik is not only for chat. The agent behind [Llamatik Code](https://plugins.jetbrains.com/plugin/31304) is now its own project, the [Llamatik Coding Agent](https://github.com/llamatik/Llamatik-Coding-Agent): a local-first coding agent that runs wherever you work.
+Alongside the app we are announcing the [Llamatik Coding Agent](https://github.com/llamatik/Llamatik-Coding-Agent), a separate open-source project. It is not the same thing as [Llamatik Code](https://plugins.jetbrains.com/plugin/31304), the plugin for IntelliJ IDEA and Android Studio ([source](https://github.com/llamatik/Llamatik-Code)): the Coding Agent is a local-first coding agent that you can run wherever you work.
+
+You can use it:
 
 - **In your terminal** with `llamatik`, with diff previews and approval before every edit or command
 - **In your editor** with `llamatik-acp`, an Agent Client Protocol agent for Zed, JetBrains, Neovim and other ACP clients
@@ -79,7 +81,7 @@ It runs a GGUF model in-process, or uses a Llamatik server. That includes the Ll
 
 - **Android:** [Google Play](https://play.google.com/store/apps/details?id=com.llamatik.app.android)
 - **iPhone and iPad:** the App Store
-- **Mac, Windows and Linux:** [llamatik.com/download](/download/)
+- **Mac, Windows and Linux:** [llamatik.com/download](https://www.llamatik.com/download/)
 - **Web:** open the web app in your browser, no install
 - **Developers:** the SDK is on Maven Central. Add `com.llamatik:core`, `sdk` and `sdk-agent` as you need them, and read the [README](https://github.com/llamatik/Llamatik)
 

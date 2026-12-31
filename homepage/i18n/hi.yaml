@@ -181,10 +181,8 @@ code_lead: "IntelliJ IDEA, Android Studio और JetBrains परिवार �
 code_t1: "<b>Ask मोड</b> — आपकी फ़ाइलों और चुने हुए कोड को समझने वाली असीमित चैट"
 code_t2: "<b>Agent मोड</b> — diff सुझाता है और आपकी मंज़ूरी का इंतज़ार करता है"
 code_t3: "<b>MCP सर्वर</b> और बिल्ट-इन वेब डॉक्स सर्च, बिना API key"
-code_t4: "<b>टर्मिनल और एडिटर एजेंट</b> — वही एजेंट आपके शेल, Zed या Neovim में"
 code_get: "प्लगइन पाएँ"
 code_read: "घोषणा पढ़ें"
-code_agent: "GitHub पर Coding Agent"
 code_alt: "IntelliJ-आधारित IDE में Llamatik Code"
 
 # ---------- why local-first ----------

@@ -183,10 +183,8 @@ code_lead: "Ein Coding-Assistent mit Privatsphäre an erster Stelle für Intelli
 code_t1: "<b>Ask-Modus</b> — unbegrenzter Chat, der deine Dateien und Auswahl kennt"
 code_t2: "<b>Agent-Modus</b> — schlägt Diffs vor und wartet auf deine Freigabe"
 code_t3: "<b>MCP-Server</b> und integrierte Websuche in Dokus, ohne API-Schlüssel"
-code_t4: "<b>Terminal- und Editor-Agent</b> — derselbe Agent in deiner Shell, in Zed oder Neovim"
 code_get: "Plugin holen"
 code_read: "Ankündigung lesen"
-code_agent: "Coding Agent auf GitHub"
 code_alt: "Llamatik Code in einer IntelliJ-basierten IDE"
 
 # ---------- why local-first ----------

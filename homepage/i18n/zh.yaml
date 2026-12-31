@@ -183,10 +183,8 @@ code_lead: "隐私优先的编程助手，适用于 IntelliJ IDEA、Android Stud
 code_t1: "<b>提问模式</b>：不限次数的聊天，了解你的文件和所选内容"
 code_t2: "<b>智能体模式</b>：提出 diff 修改建议，等待你的批准"
 code_t3: "<b>MCP 服务器</b>和内置网页文档搜索，无需 API 密钥"
-code_t4: "<b>终端与编辑器智能体</b> — 同一个智能体，可用于 shell、Zed 或 Neovim"
 code_get: "获取插件"
 code_read: "阅读发布公告"
-code_agent: "GitHub 上的 Coding Agent"
 code_alt: "基于 IntelliJ 的 IDE 中的 Llamatik Code"
 
 # ---------- why local-first ----------

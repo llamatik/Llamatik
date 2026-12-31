@@ -44,7 +44,7 @@ Llamatik 2.x is one consolidated line: the APIs in this README are the ones to u
 - **Faster chats** — the KV cache is reused across turns, and the oldest turns are evicted when the context fills up
 - **Open models from Hugging Face links** — `https://www.llamatik.com/open_from_hf` links open the app (on Android and iOS once the domain is verified), with a web page as fallback
 - **AI-generated content labels** — generated images and video carry provenance metadata (see [PROVENANCE.md](PROVENANCE.md))
-- **Llamatik Coding Agent** — the agent behind Llamatik Code now runs in your terminal, in Zed, JetBrains and Neovim, and in your own JVM apps: [Llamatik-Coding-Agent](https://github.com/llamatik/Llamatik-Coding-Agent)
+- **Llamatik Coding Agent** — a local-first coding agent for your terminal, for ACP editors such as Zed, JetBrains and Neovim, and for your own JVM apps, in its own repository: [Llamatik-Coding-Agent](https://github.com/llamatik/Llamatik-Coding-Agent)
 - **Updated engines** — llama.cpp 1.1.1 and whisper.cpp 1.9.6, with many stability fixes in the native layer
 
 Llamatik 2.x is built around a clean, UI-agnostic, publishable SDK, and a full Agent Framework for building agentic AI applications in Kotlin.
@@ -1212,7 +1212,7 @@ Llamatik is already used in production apps.
       </a>
     </td>
     <td>
-      <b><a href="https://plugins.jetbrains.com/plugin/31304">Llamatik Code</a></b><br/>
+      <b><a href="https://plugins.jetbrains.com/plugin/31304">Llamatik Code</a></b> · <a href="https://github.com/llamatik/Llamatik-Code">source</a><br/>
       Local-first AI coding assistant for IntelliJ-based IDEs. Project-aware chat, on-device inference, AI agent with diff previews, and MCP server support — your code never leaves your machine.
     </td>
   </tr>
@@ -1224,7 +1224,7 @@ Llamatik is already used in production apps.
     </td>
     <td>
       <b><a href="https://github.com/llamatik/Llamatik-Coding-Agent">Llamatik Coding Agent</a></b><br/>
-      The agent behind Llamatik Code, as a terminal app (<code>llamatik</code>), an Agent Client Protocol agent for Zed, JetBrains and Neovim (<code>llamatik-acp</code>), and JVM libraries. Runs a GGUF model in-process or on a Llamatik server, with diff previews and approval before every edit.
+      A local-first coding agent for the terminal (<code>llamatik</code>), for editors that speak the Agent Client Protocol such as Zed, JetBrains and Neovim (<code>llamatik-acp</code>), and for your own JVM apps as libraries. Runs a GGUF model in-process or on a Llamatik server, with diff previews and approval before every edit or command.
     </td>
   </tr>
   <tr>

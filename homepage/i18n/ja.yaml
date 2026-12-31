@@ -183,10 +183,8 @@ code_lead: "IntelliJ IDEA、Android Studio、JetBrainsファミリー向けの�
 code_t1: "<b>Askモード</b> — ファイルや選択範囲を踏まえた、無制限のチャット"
 code_t2: "<b>Agentモード</b> — 差分を提案し、あなたの承認を待ちます"
 code_t3: "<b>MCPサーバー</b>と内蔵のWebドキュメント検索。APIキーは不要"
-code_t4: "<b>ターミナルとエディターのエージェント</b> — 同じエージェントをシェル、Zed、Neovimで"
 code_get: "プラグインを入手"
 code_read: "お知らせを読む"
-code_agent: "GitHubのCoding Agent"
 code_alt: "IntelliJベースのIDEで動作するLlamatik Code"
 
 # ---------- why local-first ----------

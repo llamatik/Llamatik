@@ -183,10 +183,8 @@ code_lead: "Un asistente de programación que prioriza la privacidad para Intell
 code_t1: "<b>Modo Ask</b>: chat ilimitado que conoce tus archivos y tu selección"
 code_t2: "<b>Modo Agent</b>: propone diffs y espera tu aprobación"
 code_t3: "<b>Servidores MCP</b> y búsqueda integrada en documentación web, sin clave de API"
-code_t4: "<b>Agente para terminal y editor</b> — el mismo agente en tu shell, Zed o Neovim"
 code_get: "Obtener el plugin"
 code_read: "Leer el anuncio"
-code_agent: "Coding Agent en GitHub"
 code_alt: "Llamatik Code dentro de un IDE basado en IntelliJ"
 
 # ---------- why local-first ----------
