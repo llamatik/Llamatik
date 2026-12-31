@@ -154,7 +154,7 @@
       </article>
 
       <article class="card c-vision reveal">
-        <div class="tag">{{ i18n "f_vision_tag" }} <em>{{ i18n "f_new" }}</em></div>
+        <div class="tag">{{ i18n "f_vision_tag" }}</div>
         <h3>{{ i18n "f_vision_t" }}</h3>
         <p>{{ i18n "f_vision_d" }}</p>
         <div class="mock scanmock" aria-hidden="true"><div class="scan"></div><div class="bbox b1">{{ i18n "f_vision_box1" }}</div><div class="bbox b2">{{ i18n "f_vision_box2" }}</div></div>
@@ -182,7 +182,7 @@
       </article>
 
       <article class="card c-agent reveal">
-        <div class="tag">{{ i18n "f_agent_tag" }} <em>2.0</em></div>
+        <div class="tag">{{ i18n "f_agent_tag" }} <em>2.1</em></div>
         <h3>{{ i18n "f_agent_t" }}</h3>
         <p>{{ i18n "f_agent_d" }}</p>
       </article>
@@ -248,7 +248,7 @@
   </div>
 </section>
 
-<!-- WHATS NEW 2.0 -->
+<!-- WHATS NEW 2.1 -->
 <section class="sec" id="whatsnew">
   <div class="wrap">
     <div class="sec-head reveal">
@@ -257,12 +257,12 @@
       <p class="lead">{{ i18n "wn_lead" }}</p>
     </div>
     <div class="timeline">
-      <div class="tl reveal"><b>{{ i18n "wn_sdk_t" }}</b><p>{{ partial "t.html" "wn_sdk_d" }}</p></div>
+      <div class="tl reveal"><b>{{ i18n "wn_lora_t" }}</b><p>{{ partial "t.html" "wn_lora_d" }}</p></div>
       <div class="tl reveal"><b>{{ i18n "wn_agents_t" }}</b><p>{{ partial "t.html" "wn_agents_d" }}</p></div>
       <div class="tl reveal"><b>{{ i18n "wn_video_t" }}</b><p>{{ partial "t.html" "wn_video_d" }}</p></div>
-      <div class="tl reveal"><b>{{ i18n "wn_vision_t" }}</b><p>{{ partial "t.html" "wn_vision_d" }}</p></div>
+      <div class="tl reveal"><b>{{ i18n "wn_hf_t" }}</b><p>{{ partial "t.html" "wn_hf_d" }}</p></div>
       <div class="tl reveal"><b>{{ i18n "wn_network_t" }}</b><p>{{ partial "t.html" "wn_network_d" }}</p></div>
-      <div class="tl reveal"><b>{{ i18n "wn_llama_t" }}</b><p>{{ partial "t.html" "wn_llama_d" }}</p></div>
+      <div class="tl reveal"><b>{{ i18n "wn_cache_t" }}</b><p>{{ partial "t.html" "wn_cache_d" }}</p></div>
     </div>
   </div>
 </section>
@@ -379,10 +379,12 @@ agent.<span class="f">stream</span>(<span class="s">"What is 17% of 2,340?"</spa
           <li>{{ partial "t.html" "code_t1" }}</li>
           <li>{{ partial "t.html" "code_t2" }}</li>
           <li>{{ partial "t.html" "code_t3" }}</li>
+          <li>{{ partial "t.html" "code_t4" }}</li>
         </ul>
         <div class="btn-row">
           <a class="btn btn-solid" href="https://plugins.jetbrains.com/plugin/31304-llamatik-code" target="_blank" rel="noopener">{{ i18n "code_get" }}</a>
           <a class="btn btn-ghost" href="{{ "blog/llamatik-code-jetbrains-plugin/" | relLangURL }}">{{ i18n "code_read" }}</a>
+          <a class="btn btn-ghost" href="https://github.com/llamatik/Llamatik-Coding-Agent" target="_blank" rel="noopener">{{ i18n "code_agent" }}</a>
         </div>
       </div>
       <div class="ide-shot">

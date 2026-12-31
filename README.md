@@ -31,18 +31,23 @@
 
 ---
 
-## 🆕 What's New in v2.0.0
+## 🆕 What's New in v2.1.0
 
-> **Already using Llamatik?** The inference library you know is now published as **`com.llamatik:core`**. All existing APIs — `LlamaBridge`, `WhisperBridge`, `StableDiffusionBridge`, `MultimodalBridge` — are **unchanged**. The only required change is the artifact name:
-> ```kotlin
-> // Before (1.x)
-> implementation("com.llamatik:library:<version>")
-> // After (2.0)
-> implementation("com.llamatik:core:<version>")
-> ```
-> Everything else in this section is new and additive.
+Llamatik 2.x is one consolidated line: the APIs in this README are the ones to use, and there is nothing to migrate between 2.x releases.
 
-Llamatik 2.0 is a major architectural release that extracts all reusable business logic into a clean, UI-agnostic, publishable SDK — and adds a full Agent Framework for building agentic AI applications in Kotlin.
+**New in 2.1**
+
+- **Share this device and connect to servers** — serve your loaded models to other devices on your network, discover Llamatik hosts, and resume a stream after a dropped connection
+- **Video generation** — text-to-video with H.264 export, saved to the gallery
+- **Agent web search** — optional `web.search` and `web.fetch` tools that always ask for consent first
+- **LoRA adapters** — load, stack and hot-swap adapters on the loaded model
+- **Faster chats** — the KV cache is reused across turns, and the oldest turns are evicted when the context fills up
+- **Open models from Hugging Face links** — `https://www.llamatik.com/open_from_hf` links open the app (on Android and iOS once the domain is verified), with a web page as fallback
+- **AI-generated content labels** — generated images and video carry provenance metadata (see [PROVENANCE.md](PROVENANCE.md))
+- **Llamatik Coding Agent** — the agent behind Llamatik Code now runs in your terminal, in Zed, JetBrains and Neovim, and in your own JVM apps: [Llamatik-Coding-Agent](https://github.com/llamatik/Llamatik-Coding-Agent)
+- **Updated engines** — llama.cpp 1.1.1 and whisper.cpp 1.9.6, with many stability fixes in the native layer
+
+Llamatik 2.x is built around a clean, UI-agnostic, publishable SDK, and a full Agent Framework for building agentic AI applications in Kotlin.
 
 ### SDK Module (`com.llamatik:sdk`)
 
@@ -316,23 +321,21 @@ dependencyResolutionManagement {
 
 ### Module selection
 
-Llamatik 2.0 is split into focused modules — add only what you need:
+Llamatik 2.x is split into focused modules — add only what you need:
 
 ```kotlin
 commonMain.dependencies {
-    // Core inference layer — replaces com.llamatik:library from 1.x (same API, new artifact name)
+    // Core inference layer
     // LlamaBridge, WhisperBridge, StableDiffusionBridge, MultimodalBridge
     implementation("com.llamatik:core:<version>")
 
-    // Business logic SDK — chat, models, RAG, agent framework, Assistant facade (new in 2.0)
+    // Business logic SDK — chat, models, RAG, agent framework, Assistant facade
     implementation("com.llamatik:sdk:<version>")
 
-    // Agent Platform runtime — AgentRuntime, permissions, companion profiles, audit, workflows (new in 2.0)
+    // Agent Platform runtime — AgentRuntime, permissions, companion profiles, audit, workflows
     implementation("com.llamatik:sdk-agent:<version>")
 }
 ```
-
-> **Upgrading from 1.x?** See the [Migration Guide](https://docs.llamatik.com/migration/) on the docs site.
 
 ---
 
@@ -1215,6 +1218,17 @@ Llamatik is already used in production apps.
   </tr>
   <tr>
     <td width="80" align="center">
+      <a href="https://github.com/llamatik/Llamatik-Coding-Agent">
+        <img src="https://raw.githubusercontent.com/llamatik/Llamatik-Coding-Agent/main/assets/llamatik-new-logo.png" width="64" alt="Llamatik Coding Agent logo"/>
+      </a>
+    </td>
+    <td>
+      <b><a href="https://github.com/llamatik/Llamatik-Coding-Agent">Llamatik Coding Agent</a></b><br/>
+      The agent behind Llamatik Code, as a terminal app (<code>llamatik</code>), an Agent Client Protocol agent for Zed, JetBrains and Neovim (<code>llamatik-acp</code>), and JVM libraries. Runs a GGUF model in-process or on a Llamatik server, with diff previews and approval before every edit.
+    </td>
+  </tr>
+  <tr>
+    <td width="80" align="center">
       <a href="https://play.google.com/store/apps/details?id=com.dcshub.app.android">
         <img src="assets/dcs-companion-icon.png" width="64" alt="Unofficial DCS Companion icon"/>
       </a>
@@ -1229,14 +1243,6 @@ Llamatik is already used in production apps.
 
 Want to showcase your app here?
 Open a PR and add it to the list 🚀
-
----
-
-## 📋 Migration Guide (1.x → 2.0)
-
-The full migration guide — including package mapping tables, Gradle dependency changes, and step-by-step breaking-change fixes — is available on the documentation site:
-
-**👉 [docs.llamatik.com/migration/](https://docs.llamatik.com/migration/)**
 
 ---
 
